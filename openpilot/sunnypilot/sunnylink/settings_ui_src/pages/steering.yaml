@@ -300,7 +300,7 @@ sections:
       and wait for your blinker. Before an automatic turn starts, the gas pedal, the opposite blinker or disengaging calls it
       off until you signal for it. Switching off a blinker you had on for the turn, or a short signal that stops by itself,
       calls off that turn, and the car will not take it by itself either (it still slows for it), unless the car switched
-      the blinker off itself as an openpilot lane change ended. Once a turn starts, steer against it to stop it: with MADS set to
+      the blinker off itself as an openpilot lane change ended. Once a turn starts, steer against it to stop it; with MADS set to
       Remain Active, the brake slows the car but does not stop the turn.
     details: |-
       Turning without signaling is illegal in most places and gives pedestrians and other drivers no warning: signal yourself where you can. The curb-lane check cannot see a bike lane behind a curb or posts, and may take a narrow painted bike lane for the curb lane, so before every automatic turn, check for cyclists on the side you are turning to, or signal. The car does not watch for pedestrians, cyclists or cross traffic, and does not reliably stop for red lights or stop signs, so watch every turn and be ready to take over.
