@@ -1,3 +1,16 @@
+# Personal Tesla fork
+
+Branch `tesla-il`, based on [bfayers/sunnypilot](https://github.com/bfayers/sunnypilot) `vtb-sla-sunnylink`, for a Tesla Model 3 HW3 with a comma 3X.
+It is an experiment: not supported, not affiliated with comma.ai or sunnypilot, and the driver is always responsible for the car.
+
+Added, all off by default: Blendful lane centering with the default model, the traffic light the car reports, and Red Light Stop.
+Also: Hebrew road names, a darker night screen, and fixes from EinsPommes, bryankn, KrunkZhou, FrogAi (FrogPilot), Azerron and skrypt0. The commits name each source.
+
+This software is licensed under a custom license requiring permission for use. This project uses software from Haibin Wen and SUNNYPILOT LLC and is
+licensed under a custom license requiring permission for use. See [LICENSE.md](LICENSE.md) and [LICENSE](LICENSE).
+
+---
+
 ![](https://user-images.githubusercontent.com/47793918/233812617-beab2e71-57b9-479e-8bff-c3931347ca40.png)
 
 ## 🌞 What is sunnypilot?

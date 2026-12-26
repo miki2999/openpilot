@@ -10,7 +10,7 @@ from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot.modeld_v2.constants import ModelConstants
 
-LANE_WIDTH_DEFAULT = 3.3  # m, median of our own drives in Israel. With one line only this decides where the center is
+LANE_WIDTH_DEFAULT = 3.3  # m, median of our own drives. With one line only this decides where the center is
 LANE_WIDTH_CLIP = (2.8, 4.5)  # m
 LOOKAHEAD_TIME = 1.5  # s
 MIN_LOOKAHEAD = 10.0  # m
