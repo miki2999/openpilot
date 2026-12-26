@@ -122,7 +122,8 @@ def run_migration(_params):
   if _params.get("OnroadScreenOffBrightnessMigrated") != ONROAD_BRIGHTNESS_MIGRATION_VERSION:
     try:
       val = _params.get("OnroadScreenOffBrightness", return_default=True)
-      if val >= 2:  # old: 5%, new: Screen Off
+      # a clean install has nothing stored: the default is already in the new format
+      if val >= 2 and _params.get("OnroadScreenOffBrightness") is not None:  # old: 5%, new: Screen Off
         new_val = val + 1
         _params.put("OnroadScreenOffBrightness", new_val, block=True)
         log_str = f"Successfully migrated OnroadScreenOffBrightness from {val} to {new_val}."
