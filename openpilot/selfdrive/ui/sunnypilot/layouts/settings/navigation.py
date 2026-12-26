@@ -65,7 +65,7 @@ class NavigationLayout(Widget):
                      tr("DANGER: the car does NOT see oncoming traffic or red arrows and doesn't judge gaps. Needs Automatic Right Turns. " +
                         "Turns left without the blinker, across oncoming traffic, only from a lane beside a raised median or curb, and only " +
                         "where the speed limit is known and 72 km/h or less. A chime sounds at least 2 seconds before. " +
-                        "Braking also turns the steering off: finish the turn yourself. Change it while parked."),
+                        "Braking slows the car but does not stop the turn: steer against it. Change it while parked."),
                      param="NavAutoTurnFarSide", enabled=lambda: self._parked_with("NavAutoTurn")),
       toggle_item_sp(tr("Automatic Turn Lanes (Alpha)"),
                      tr("Moves without the blinker into a right turn lane that opens beside the car before a route turn. Needs Automatic Right " +

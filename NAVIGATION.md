@@ -1,6 +1,8 @@
 > From [SeanLouei/openpilot](https://github.com/SeanLouei/openpilot), branch `nav`, 2f7f62e3a. In this fork the settings are under
 > Settings, Navigation on the comma 3X, the phone page asks for a PIN, and these are left out: left turns on any
 > road (across ordinary two-way roads), phone GPS and the GPS reset. The text below is the original and still mentions them.
+> It also says that braking turns steering off on a Tesla. With MADS set to Remain Active that is wrong: braking calls off an automatic
+> turn that hasn't started, but once one has started, only steering against it stops it.
 
 # Route-assisted turns and exits
 
