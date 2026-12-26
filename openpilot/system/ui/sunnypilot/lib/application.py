@@ -5,17 +5,31 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 import os
+from importlib.resources import as_file
 
 import raylib_nb as rl
 
 SHOW_MOUSE_COORDS = os.getenv("SHOW_MOUSE_COORDS") == "1"
 SUNNYPILOT_UI = os.getenv("SUNNYPILOT_UI", "1") == "1"
 
+# Font for right-to-left text that isn't part of the UI translations (e.g. Hebrew OSM road names)
+RTL_FONT = "NotoSansHebrew-SemiBold.ttf"
+RTL_FONT_KEY = "_rtl"
+RTL_FONT_SIZE = 96
+RTL_FONT_CODEPOINTS = sorted({
+  *range(32, 127),          # ASCII
+  *range(0x05BE, 0x05C0),   # maqaf, paseq
+  *range(0x05D0, 0x05EB),   # Hebrew letters
+  *range(0x05EF, 0x05F5),   # Yiddish ligatures, geresh, gershayim
+  *map(ord, "–‑…’״׳"),
+})
+
 
 class GuiApplicationExt:
   _width: int
   _scale: float
   _scaled_width: int
+  _fallback_fonts: dict[str, rl.Font]
 
   def __init__(self):
     self._show_mouse_coords = SHOW_MOUSE_COORDS
@@ -42,3 +56,13 @@ class GuiApplicationExt:
 
   def set_show_mouse_coords(self, show: bool):
     self._show_mouse_coords = show
+
+  def rtl_font(self) -> rl.Font:
+    """Lazily loaded font for right-to-left text. Kept with the fallback fonts so it's unloaded with them."""
+    if RTL_FONT_KEY not in self._fallback_fonts:
+      from openpilot.system.ui.lib.application import FONT_DIR
+      with as_file(FONT_DIR) as fspath:
+        font = rl.load_font_ex((fspath / RTL_FONT).as_posix(), RTL_FONT_SIZE, RTL_FONT_CODEPOINTS, len(RTL_FONT_CODEPOINTS))
+      rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
+      self._fallback_fonts[RTL_FONT_KEY] = font
+    return self._fallback_fonts[RTL_FONT_KEY]

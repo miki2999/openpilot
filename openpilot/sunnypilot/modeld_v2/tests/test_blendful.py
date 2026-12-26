@@ -110,3 +110,18 @@ class TestBlendful(OpenpilotTestCase):
     assert self.bf.trust == 0.0
     assert abs(out[0]) < abs(start)
     assert abs(out[-1]) < 1e-6
+
+  def test_correction_is_capped(self):
+    straight = drive(Blendful(), 8.0, center=1.5)
+    assert 0.2 < np.abs(straight).max() <= 0.25 + 1e-6
+    curve = drive(Blendful(), 8.0, k=0.005, center=1.5, plan=0.0)  # 2 m/s^2
+    assert np.abs(curve).max() <= 0.6 + 1e-6
+
+  def test_lets_go_when_the_driver_steers_against_it(self):
+    def run(torque, seconds):
+      return [self.bf.update(frame(center=0.5), 20.0, True, 0.0, driver_torque=torque) * 400 for _ in range(int(seconds / DT_MDL))]
+    before = run(0.0, 6.0)[-1]
+    assert before > 0.02  # pulls to the right
+    assert run(-1.5, 1.0)[-1] >= before - 1e-3  # the driver helps to the right: no change
+    assert abs(run(1.5, 1.0)[-1]) < 1e-3  # the driver steers left
+    assert run(0.0, 6.0)[-1] > 0.9 * before  # comes back

@@ -10,7 +10,7 @@ from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot.modeld_v2.constants import ModelConstants
 
-LANE_WIDTH_DEFAULT = 3.6  # m
+LANE_WIDTH_DEFAULT = 3.3  # m, median of our own drives in Israel. With one line only this decides where the center is
 LANE_WIDTH_CLIP = (2.8, 4.5)  # m
 LOOKAHEAD_TIME = 1.5  # s
 MIN_LOOKAHEAD = 10.0  # m
@@ -18,6 +18,9 @@ MIN_SPEED = 5.0  # m/s
 LINE_STD = (0.2, 0.6)
 POINT_STD = 0.1
 YIELD = (0.2, 0.45)
+MAX_LAT_ACCEL = (0.25, 0.6)  # m/s^2, on straights and in curves
+DRIVER_YIELD_TIME = 0.3  # s to let go when the driver steers against the correction
+DRIVER_RETURN_TIME = 2.0  # s to come back
 X_IDXS = np.array(ModelConstants.X_IDXS)
 
 
@@ -38,8 +41,11 @@ class Blendful:
     self.model_curvature = 0.0
     self.smooth = 0.0 # smooths the correction target below .53 lat accel
     self.curvature = 0.0
+    self.driver_share = 1.0  # how much of the correction the driver leaves in
 
-  def update(self, model_output: dict[str, np.ndarray], v_ego: float, active: bool, model_curvature: float, enabled: bool = True) -> float:
+  def update(self, model_output: dict[str, np.ndarray], v_ego: float, active: bool, model_curvature: float, enabled: bool = True,
+             driver_torque: float = 0.0) -> float:
+    """driver_torque: 0 unless the driver is pressing on the wheel. Positive is to the left, the correction is positive to the right"""
     self.l_prob = self.r_prob = 0.0
     self.model_curvature = model_curvature
     if not enabled:
@@ -52,8 +58,15 @@ class Blendful:
       self.usual_offset.initialized = False
       self.lane_width.initialized = False
       self.going_around = False
-    target = 0.0 if fading else self._target(model_output, v_ego, model_curvature)
+    max_curvature = np.interp(abs(model_curvature) * v_ego ** 2, [0.18, 0.53], MAX_LAT_ACCEL) / max(v_ego, 1.0) ** 2
+    target = 0.0 if fading else float(np.clip(self._target(model_output, v_ego, model_curvature), -max_curvature, max_curvature))
     target = self.smooth = self.smooth + (target - self.smooth) * DT_MDL / (DT_MDL + np.interp(abs(model_curvature) * v_ego ** 2, [0.18, 0.53], [0.5, 0.0]))
+    target = float(np.clip(target, -max_curvature, max_curvature))
+    if driver_torque * (self.curvature or target) > 0:
+      self.driver_share = max(self.driver_share - DT_MDL / DRIVER_YIELD_TIME, 0.0)
+    else:
+      self.driver_share = min(self.driver_share + DT_MDL / DRIVER_RETURN_TIME, 1.0)
+    target *= self.driver_share
     build = 0.5 / max(v_ego, 1.0) ** 2 * DT_MDL  # jerk over 1 second
     release = (0.5 if fading else 2.0) / max(v_ego, 1.0) ** 2 * DT_MDL  # lets go fast, but past zero it builds like any other pull
     k = self.curvature
