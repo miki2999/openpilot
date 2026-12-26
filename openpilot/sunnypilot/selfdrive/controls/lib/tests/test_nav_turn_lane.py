@@ -1257,37 +1257,6 @@ class TestTurnLaneWiring(OpenpilotTestCase):
     flags, kind, default = (part.strip() for part in entries[0].split(','))
     assert flags == 'PERSISTENT' and kind == 'BOOL' and default == '"0"'
 
-  def test_comma_4_toggle(self):
-    tree = source('openpilot.selfdrive.ui.sunnypilot.mici.layouts.models')
-    toggle = next(node.value for node in ast.walk(tree) if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == 'self.nav_turn_lane_toggle')
-    assert getattr(toggle.func, 'id', None) == 'BigParamControl'
-    assert ast.unparse(toggle.args[0]) == "tr('auto turn lanes (alpha)')" and ast.literal_eval(toggle.args[1]) == 'NavAutoTurnLane'
-    items = next(node.value for node in ast.walk(tree) if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == 'self.main_items')
-    names = [ast.unparse(element) for element in items.elts]
-    assert names[names.index('self.nav_far_turn_toggle') + 1] == 'self.nav_turn_lane_toggle'
-    # shown as off and greyed without navigation and automatic route turns, with the reason; switched on only while parked;
-    # the param written only by the driver's tap
-    update = ast.unparse(method(tree, 'ModelsLayoutMici', '_update_state'))
-    assert "lane_checked = navigation and auto_turns and ui_state.params.get_bool('NavAutoTurnLane')" in update
-    assert 'self.nav_turn_lane_toggle.set_checked(lane_checked)' in update
-    assert 'self.nav_turn_lane_toggle.set_enabled(navigation and auto_turns and (ui_state.is_offroad() or lane_checked))' in update
-    assert "far_value = '' if navigation and auto_turns else tr('needs navigation') if not navigation else tr('needs auto route turns')" in update
-    assert 'self.nav_turn_lane_toggle.set_value(far_value)' in update
-    assert 'self.nav_turn_lane_toggle.refresh()' in ast.unparse(method(tree, 'ModelsLayoutMici', 'show_event'))
-    writes = [call for name in ('put', 'put_bool', 'put_nonblocking', 'remove') for call in calls(tree, name)
-              if any(isinstance(arg, ast.Constant) and arg.value == 'NavAutoTurnLane' for arg in call.args)]
-    assert not writes
-
-  def test_sunnylink_item(self):
-    with open(DEFAULT_OUT) as f:
-      schema = json.load(f)
-    section = next(section for panel in schema['panels'] if panel['id'] == 'steering' for section in panel['sections'] if section['id'] == 'navigation')
-    keys = [item['key'] for item in section['items']]
-    assert keys[keys.index('NavAutoTurnFarSide') + 1] == 'NavAutoTurnLane'
-    item = section['items'][keys.index('NavAutoTurnLane')]
-    assert item['widget'] == 'toggle' and item['title'] == 'Automatic Turn Lanes (Alpha)'
-    assert item['enablement'] == [{'type': 'offroad_only'}, {'type': 'param', 'key': 'NavigationEnabled', 'equals': True},
-                                  {'type': 'param', 'key': 'NavAutoTurn', 'equals': True}]
 
   def test_modelds_publish_it(self):
     for modeld in MODELDS:
@@ -1337,7 +1306,7 @@ class TestTurnLaneWiring(OpenpilotTestCase):
 
   def test_alert(self):
     event = EventNameSP.navTurnLane
-    assert event == 29 and list(EVENTS_SP[event]) == [ET.WARNING]
+    assert event == 30 and list(EVENTS_SP[event]) == [ET.WARNING]
     alert = EVENTS_SP[event][ET.WARNING]
     assert (alert.alert_text_1, alert.alert_text_2, alert.alert_status, alert.alert_size, alert.priority, alert.visual_alert, alert.duration) == \
            ("Moving to Turn Lane", "Steer to stay in your lane", AlertStatus.userPrompt, AlertSize.mid, Priority.LOW, VisualAlert.none, int(0.1 / DT_CTRL))

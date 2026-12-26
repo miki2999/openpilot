@@ -486,7 +486,7 @@ class TestNavWeb(OpenpilotTestCase):
     assert proximity(navweb) is None  # never had a fix
     fix = messaging.new_message('gpsLocationExternal')
     fix.gpsLocationExternal.latitude, fix.gpsLocationExternal.longitude = 37.6559, -122.4077
-    params.put("LastGPSPosition", fix.to_bytes())  # as ubloxd saves it
+    params.put("LastGPSPosition", fix.to_bytes(), block=True)  # as ubloxd saves it
     assert proximity(navweb) == '-122.4077,37.6559'
     navweb.position = (37.1, -122.1)  # a live fix wins
     assert proximity(navweb) == '-122.1,37.1'

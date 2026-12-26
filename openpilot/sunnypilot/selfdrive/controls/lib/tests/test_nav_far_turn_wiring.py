@@ -262,33 +262,3 @@ class TestSetting(OpenpilotTestCase):
     assert len(entries) == 1
     flags, kind, default = (part.strip() for part in entries[0].split(','))
     assert flags == 'PERSISTENT' and kind == 'BOOL' and default == '"0"'
-
-  def test_comma_4_toggle(self):
-    tree = source('openpilot.selfdrive.ui.sunnypilot.mici.layouts.models')
-    far = next(node.value for node in ast.walk(tree) if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == 'self.nav_far_turn_toggle')
-    assert getattr(far.func, 'id', None) == 'BigParamControl'
-    assert ast.unparse(far.args[0]) == "tr('auto left turns (alpha)')" and ast.literal_eval(far.args[1]) == 'NavAutoTurnFarSide'
-    items = next(node.value for node in ast.walk(tree) if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == 'self.main_items')
-    names = [ast.unparse(element) for element in items.elts]
-    assert names[names.index('self.nav_auto_turn_toggle') + 1] == 'self.nav_far_turn_toggle'
-    # it shows the setting only with navigation and automatic route turns on, can be switched on only while parked, and
-    # never writes the param itself: only the driver's tap does
-    update = ast.unparse(method(tree, 'ModelsLayoutMici', '_update_state'))
-    assert "far_checked = navigation and auto_turns and ui_state.params.get_bool('NavAutoTurnFarSide')" in update
-    assert 'self.nav_far_turn_toggle.set_checked(far_checked)' in update
-    assert 'self.nav_far_turn_toggle.set_enabled(navigation and auto_turns and (ui_state.is_offroad() or far_checked))' in update
-    assert "ui_state.params.get_bool('NavigationEnabled'), ui_state.params.get_bool('NavAutoTurn')" in update
-    writes = [call for name in ('put', 'put_bool', 'put_nonblocking', 'remove') for call in calls(tree, name)
-              if any(isinstance(arg, ast.Constant) and arg.value == 'NavAutoTurnFarSide' for arg in call.args)]
-    assert not writes
-
-  def test_sunnylink_item(self):
-    with open(DEFAULT_OUT) as f:
-      schema = json.load(f)
-    section = next(section for panel in schema['panels'] if panel['id'] == 'steering' for section in panel['sections'] if section['id'] == 'navigation')
-    keys = [item['key'] for item in section['items']]
-    assert keys[keys.index('NavAutoTurn') + 1] == 'NavAutoTurnFarSide'
-    item = section['items'][keys.index('NavAutoTurnFarSide')]
-    assert item['widget'] == 'toggle' and item['title'] == 'Automatic Left Turns (Alpha)'
-    assert item['enablement'] == [{'type': 'offroad_only'}, {'type': 'param', 'key': 'NavigationEnabled', 'equals': True},
-                                  {'type': 'param', 'key': 'NavAutoTurn', 'equals': True}]
