@@ -19,6 +19,13 @@ from openpilot.common.test import OpenpilotTestCase
 SpeedLimitSource = custom.LongitudinalPlanSP.SpeedLimit.Source
 
 
+GPS_SERVICES = ('gpsLocation', 'gpsLocationExternal')
+
+
+def gps_log_mono_time(age: float) -> dict[str, int]:
+  return dict.fromkeys(GPS_SERVICES, int((time.monotonic() - age) * 1e9))
+
+
 def create_mock(properties, mocker):
   mock = mocker.MagicMock()
   for _property, value in properties.items():
@@ -46,15 +53,16 @@ def setup_sm_mock(mocker):
     'speedLimitAheadDistance': 0.,
   }, mocker)
   gps_data = create_mock({
-    'unixTimestampMillis': time.monotonic() * 1e3,
+    'hasFix': True,
   }, mocker)
   sm_mock = mocker.MagicMock()
   sm_mock.__getitem__.side_effect = lambda key: {
     'carState': car_state,
     'liveMapDataSP': live_map_data,
     'carStateSP': car_state_sp,
-    'gpsLocation': gps_data,
+    **dict.fromkeys(GPS_SERVICES, gps_data),
   }[key]
+  sm_mock.logMonoTime = gps_log_mono_time(0.)
   return sm_mock
 
 
@@ -140,8 +148,42 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
   def test_old_map_data_ignored(self, resolver_class, policy, mocker):
     resolver = resolver_class()
     resolver.policy = policy
-    sm_mock = mocker.MagicMock()
-    sm_mock['gpsLocation'].unixTimestampMillis = (time.monotonic() - 2 * LIMIT_MAX_MAP_DATA_AGE) * 1e3
+    sm_mock = setup_sm_mock(mocker)
+    sm_mock.logMonoTime = gps_log_mono_time(2 * LIMIT_MAX_MAP_DATA_AGE)
     resolver._get_from_map_data(sm_mock)
     assert resolver.limit_solutions[SpeedLimitSource.map] == 0.
     assert resolver.distance_solutions[SpeedLimitSource.map] == 0.
+
+  def test_map_data_ignored_without_gps_fix(self, resolver_class, mocker):
+    resolver = resolver_class()
+    sm_mock = setup_sm_mock(mocker)
+    sm_mock['gpsLocation'].hasFix = False
+    resolver._get_from_map_data(sm_mock)
+    assert resolver.limit_solutions[SpeedLimitSource.map] == 0.
+
+  @parameterized.expand([
+    (50., 20.),     # within braking distance: adapt to the upcoming lower limit
+    (1000., 30.),   # far away: keep the current limit
+  ], names=["distance_ahead", "expected_limit"], ids=lambda distance_ahead, _: f"ahead_{distance_ahead:.0f}m")
+  def test_upcoming_lower_map_limit(self, resolver_class, distance_ahead, expected_limit, mocker):
+    v_ego = 30.
+    resolver = resolver_class()
+    live_map_data = create_mock({
+      'speedLimit': 30.,
+      'speedLimitValid': True,
+      'speedLimitAhead': 20.,
+      'speedLimitAheadValid': True,
+      'speedLimitAheadDistance': distance_ahead,
+    }, mocker)
+    gps_data = create_mock({'hasFix': True}, mocker)
+    sm_mock = mocker.MagicMock()
+    sm_mock.__getitem__.side_effect = lambda key: {
+      'liveMapDataSP': live_map_data,
+      **dict.fromkeys(GPS_SERVICES, gps_data),
+    }[key]
+    sm_mock.logMonoTime = gps_log_mono_time(1.)
+
+    resolver.v_ego = v_ego
+    resolver._get_from_map_data(sm_mock)
+
+    assert resolver.limit_solutions[SpeedLimitSource.map] == expected_limit
