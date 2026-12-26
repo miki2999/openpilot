@@ -132,6 +132,7 @@ class Plant:
     orientation_rate = log.XYZTData.new_message()
     orientation_rate.z = [1e-3] * len(ModelConstants.T_IDXS)
     model.modelV2.orientationRate = orientation_rate
+    model.modelV2.init('leadsV3', 3)
 
     # sunnypilot: its longitudinal features, the route turn's slowdown among them, run while openpilot is engaged
     car_control.carControl.enabled = self.enabled

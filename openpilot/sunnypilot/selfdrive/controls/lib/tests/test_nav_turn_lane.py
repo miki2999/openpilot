@@ -25,7 +25,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
-import pytest
 
 import openpilot.cereal.messaging as messaging
 from openpilot.cereal import custom, log
@@ -183,9 +182,9 @@ def turn_lane_helper(lanes=True, far=True, turns=True, auto=True, lane_change=Au
   params = Params()
   for key, value in [('NavTurnDesire', turns), ('NavExitDesire', False), ('NavAutoTurn', auto), ('NavAutoTurnFarSide', far),
                      ('NavAutoTurnLane', lanes), ('LaneTurnDesire', False)]:
-    params.put_bool(key, value)
-  params.put('LaneTurnValue', 20.)
-  params.put('AutoLaneChangeTimer', int(lane_change))
+    params.put_bool(key, value, block=True)
+  params.put('LaneTurnValue', 20., block=True)
+  params.put('AutoLaneChangeTimer', int(lane_change), block=True)
   return DesireHelper()
 
 
@@ -988,10 +987,10 @@ class TestTurnLaneMemory(OpenpilotTestCase):
     approach = Approach(Road(opens=None, edge_line_prob=0.1), mph=25., start=400.)
     approach.run(until=lambda s: s.d < 300.)
     assert approach.dh.nav_desire.curb_confirmed[1]
-    params.put_bool('NavAutoTurnLane', False)
+    params.put_bool('NavAutoTurnLane', False, block=True)
     approach.run(until=lambda s: s.d < 270.)
     approach.offset, approach.v, approach.v_set = -LANE, 0., 0.
-    params.put_bool('NavAutoTurnLane', True)
+    params.put_bool('NavAutoTurnLane', True, block=True)
     approach.run(3.)
     assert approach.dh.nav_desire.lane_enabled
     approach.v_set = 25 * MPH
@@ -1002,24 +1001,24 @@ class TestTurnLaneSetting(OpenpilotTestCase):
   def test_switched_on_only_at_a_standstill(self):
     params = Params()
     for key, value in (('NavTurnDesire', True), ('NavAutoTurn', True), ('NavAutoTurnFarSide', False), ('NavAutoTurnLane', False), ('NavExitDesire', False)):
-      params.put_bool(key, value)
+      params.put_bool(key, value, block=True)
     dh = DesireHelper()
 
     def frames(seconds, v):
       for _ in range(round(seconds / DT_MDL)):
         dh.update(car_state(vEgo=v, standstill=v == 0.), True, 0., False, False, None)
     frames(3., 20.)
-    params.put_bool('NavAutoTurnLane', True)
+    params.put_bool('NavAutoTurnLane', True, block=True)
     frames(10., 20.)
     assert not dh.nav_desire.lane_enabled
     frames(3., 0.)
     assert dh.nav_desire.lane_enabled
     frames(3., 20.)
     assert dh.nav_desire.lane_enabled
-    params.put_bool('NavAutoTurnLane', False)
+    params.put_bool('NavAutoTurnLane', False, block=True)
     frames(3., 20.)
     assert not dh.nav_desire.lane_enabled
-    params.put_bool('NavAutoTurnLane', True)
+    params.put_bool('NavAutoTurnLane', True, block=True)
     frames(10., 20.)
     assert not dh.nav_desire.lane_enabled
     # as the drive starts, from parked, the settings count as they are
@@ -1028,9 +1027,9 @@ class TestTurnLaneSetting(OpenpilotTestCase):
   def test_needs_automatic_turns(self):
     params = Params()
     for key, value in (('NavTurnDesire', True), ('NavAutoTurn', False), ('NavAutoTurnLane', True)):
-      params.put_bool(key, value)
+      params.put_bool(key, value, block=True)
     assert not NavDesireController().lane_enabled
-    params.put_bool('NavAutoTurn', True)
+    params.put_bool('NavAutoTurn', True, block=True)
     assert NavDesireController().lane_enabled
 
   def test_switched_off_while_moving(self):
@@ -1038,7 +1037,7 @@ class TestTurnLaneSetting(OpenpilotTestCase):
     # turn from the turn lane
     approach = Approach(Road(), mph=25.)
     frames = approach.run(until=lambda s: any(f['turn_lane'] for f in s.frames))
-    Params().put_bool('NavAutoTurnLane', False)
+    Params().put_bool('NavAutoTurnLane', False, block=True)
     frames += approach.run()
     assert not approach.dh.nav_desire.lane_enabled
     TestTurnLaneMoves().one_move_and_turn(frames, left=False, across=False)
@@ -1185,8 +1184,8 @@ class TestTurnLaneUnchanged(OpenpilotTestCase):
     params = Params()
     for key, value in (('NavTurnDesire', turns), ('NavAutoTurn', auto), ('NavAutoTurnFarSide', far), ('NavAutoTurnLane', lanes),
                        ('NavExitDesire', False), ('LaneTurnDesire', False)):
-      params.put_bool(key, value)
-    params.put('AutoLaneChangeTimer', int(AutoLaneChangeMode.NUDGELESS))
+      params.put_bool(key, value, block=True)
+    params.put('AutoLaneChangeTimer', int(AutoLaneChangeMode.NUDGELESS), block=True)
     return cls()
 
   def test_same_as_b1ea957_with_the_setting_off(self):
@@ -1194,7 +1193,7 @@ class TestTurnLaneUnchanged(OpenpilotTestCase):
     # never a lane change of the route's own
     old = load_b1ea957()
     if old is None:
-      pytest.skip("b1ea957 is not in this checkout's git history")
+      self.skipTest("b1ea957 is not in this checkout's git history")
     old_nav, old_helper = old
     moved = 0
     for seed in range(8):

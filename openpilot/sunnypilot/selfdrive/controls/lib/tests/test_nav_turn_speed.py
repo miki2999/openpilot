@@ -62,8 +62,8 @@ def step(c, sm, v_ego, long_enabled=True, long_override=False, a_prev=0., frames
 def nav_controller():
   """modeld's route state, with automatic turns on."""
   params = Params()
-  params.put_bool('NavTurnDesire', False)
-  params.put_bool('NavAutoTurn', True)
+  params.put_bool('NavTurnDesire', False, block=True)
+  params.put_bool('NavAutoTurn', True, block=True)
   return NavDesireController()
 
 

@@ -481,7 +481,7 @@ class TestNavWeb(OpenpilotTestCase):
 
   def test_searches_offroad_are_near_the_last_fix(self):
     params = Params()
-    params.put("MapboxToken", "pk.test")
+    params.put("MapboxToken", "pk.test", block=True)
     navweb = NavWeb(params)
     assert proximity(navweb) is None  # never had a fix
     fix = messaging.new_message('gpsLocationExternal')
@@ -494,7 +494,7 @@ class TestNavWeb(OpenpilotTestCase):
     params.put("LastGPSPosition", json.dumps({'latitude': 37.5, 'longitude': -122.3}).encode())  # as osm_map_data writes it on macOS
     assert proximity(navweb) == '-122.3,37.5'
     for unreadable in (b'{}', b'not a position', messaging.new_message('gpsLocation').to_bytes(), messaging.new_message('gpsLocationExternal').to_bytes()):
-      params.put("LastGPSPosition", unreadable)
+      params.put("LastGPSPosition", unreadable, block=True)
       assert proximity(navweb) is None
 
 
@@ -765,7 +765,7 @@ class TestServer(OpenpilotTestCase):
   @parameterized.expand([
     (b'GET /api/state HT',),
     (b'GET /api/state HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Slow: ',),
-    (b'POST /api/clear HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{',),
+    (b'POST /api/clear HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Pin: 123456\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{',),
   ])
   def test_trickling_clients_are_cut_off(self, start):
     # the handler's timeout restarts with every byte it reads, so alone it would never drop a client sending one byte at a time
@@ -836,7 +836,7 @@ class TestServer(OpenpilotTestCase):
     # the stdlib alone reads up to 100 header lines of 64 KB each, before do_GET or do_POST could refuse them
     def status_line(port, size):
       """The response's status line to a request whose headers are size bytes, the blank line that ends them included."""
-      host = b'Host: 127.0.0.1\r\n'
+      host = b'Host: 127.0.0.1\r\nX-Pin: ' + PIN.encode() + b'\r\n'
       padding = b'X-Padding: ' + b'a' * (size - len(host) - len(b'X-Padding: \r\n\r\n')) + b'\r\n'
       with socket.create_connection(('127.0.0.1', port), timeout=5) as client:
         client.sendall(b'GET /api/state HTTP/1.1\r\n' + host + padding + b'\r\n')

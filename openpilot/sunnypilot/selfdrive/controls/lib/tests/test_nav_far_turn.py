@@ -68,8 +68,8 @@ def far_helper(far=True, turns=True, lane_turns=False):
   params = Params()
   for key, value in [('NavTurnDesire', turns), ('NavExitDesire', False), ('NavAutoTurn', True), ('NavAutoTurnFarSide', far),
                      ('LaneTurnDesire', lane_turns)]:
-    params.put_bool(key, value)
-  params.put('LaneTurnValue', 20.)
+    params.put_bool(key, value, block=True)
+  params.put('LaneTurnValue', 20., block=True)
   return DesireHelper()
 
 
@@ -272,7 +272,7 @@ class TestFarStarts(OpenpilotTestCase):
     # the car stands still, never mid-drive. Switched off, they go off at once, also while driving
     params = Params()
     for key, value in (('NavTurnDesire', True), ('NavAutoTurn', False), ('NavAutoTurnFarSide', True), ('NavExitDesire', False)):
-      params.put_bool(key, value)
+      params.put_bool(key, value, block=True)
     dh = DesireHelper()
     assert not dh.nav_desire.far_enabled
 
@@ -280,17 +280,17 @@ class TestFarStarts(OpenpilotTestCase):
       for _ in range(round(seconds / DT_MDL)):
         dh.update(car_state(vEgo=v, standstill=v == 0.), True, 1.0, False, False, None)
     frames(3., 20.)
-    params.put_bool('NavAutoTurn', True)
+    params.put_bool('NavAutoTurn', True, block=True)
     frames(10., 20.)
     assert dh.nav_desire.auto_enabled and not dh.nav_desire.far_enabled
     frames(3., 0.)
     assert dh.nav_desire.far_enabled
     frames(3., 20.)
     assert dh.nav_desire.far_enabled
-    params.put_bool('NavAutoTurnFarSide', False)
+    params.put_bool('NavAutoTurnFarSide', False, block=True)
     frames(3., 20.)
     assert not dh.nav_desire.far_enabled
-    params.put_bool('NavAutoTurnFarSide', True)
+    params.put_bool('NavAutoTurnFarSide', True, block=True)
     frames(10., 20.)
     assert not dh.nav_desire.far_enabled
     # as the drive starts, from parked, the settings count as they are
@@ -299,12 +299,12 @@ class TestFarStarts(OpenpilotTestCase):
   def test_needs_automatic_turns(self):
     # NavAutoTurnFarSide alone does nothing: the controller reads it only with NavAutoTurn on
     params = Params()
-    params.put_bool('NavAutoTurnFarSide', True)
-    params.put_bool('NavTurnDesire', True)
-    params.put_bool('NavAutoTurn', False)
+    params.put_bool('NavAutoTurnFarSide', True, block=True)
+    params.put_bool('NavTurnDesire', True, block=True)
+    params.put_bool('NavAutoTurn', False, block=True)
     c = NavDesireController()
     assert not c.far_enabled and not pulses(run(c, 60., 4.5, 12.)) and not c.speed_limit
-    params.put_bool('NavAutoTurn', True)
+    params.put_bool('NavAutoTurn', True, block=True)
     c = NavDesireController()
     assert c.far_enabled and len(pulses(run(c, 60., 4.5, 12.))) == 1
 
@@ -941,7 +941,7 @@ class TestFarAnyRoad(OpenpilotTestCase):
     c = NavDesireController()  # made with the car standing and the settings off
     c.standstill = False
     for key in ('NavAutoTurn', 'NavAutoTurnFarSide', 'NavAutoTurnFarAnyRoad'):
-      params.put_bool(key, True)
+      params.put_bool(key, True, block=True)
     c.read_params()
     assert not c.far_enabled and not c.far_open  # switched on while driving: not until the car stands
     c.standstill = True
@@ -950,11 +950,11 @@ class TestFarAnyRoad(OpenpilotTestCase):
     c.standstill = False
     c.read_params()
     assert c.far_open  # and stays on
-    params.put_bool('NavAutoTurnFarSide', False)
+    params.put_bool('NavAutoTurnFarSide', False, block=True)
     c.read_params()
     assert not c.far_open  # off at once with automatic far side turns
-    params.put_bool('NavAutoTurnFarSide', True)
-    params.put_bool('NavAutoTurnFarAnyRoad', False)
+    params.put_bool('NavAutoTurnFarSide', True, block=True)
+    params.put_bool('NavAutoTurnFarAnyRoad', False, block=True)
     c.standstill = True
     c.read_params()
     assert c.far_enabled and not c.far_open

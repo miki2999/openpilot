@@ -93,9 +93,9 @@ def desire_helper(turns=True, exits=True, auto=False, lane_turns=False, lane_cha
   # through params, which DesireHelper reads again every 50 frames of a long approach
   params = Params()
   for key, value in [('NavTurnDesire', turns), ('NavExitDesire', exits), ('NavAutoTurn', auto), ('LaneTurnDesire', lane_turns)]:
-    params.put_bool(key, value)
-  params.put('LaneTurnValue', 20.)
-  params.put('AutoLaneChangeTimer', int(lane_change))
+    params.put_bool(key, value, block=True)
+  params.put('LaneTurnValue', 20., block=True)
+  params.put('AutoLaneChangeTimer', int(lane_change), block=True)
   return DesireHelper()
 
 
@@ -1935,10 +1935,10 @@ class TestAutoExits(OpenpilotTestCase):
   def test_switched_on_only_at_a_standstill(self):
     params = Params()
     for key, value in [('NavExitDesire', False), ('NavAutoExit', True)]:
-      params.put_bool(key, value)
+      params.put_bool(key, value, block=True)
     c = NavDesireController()
     c.update(car(vEgo=25.), True, exit_nav(400.))  # driving
-    params.put_bool('NavExitDesire', True)
+    params.put_bool('NavExitDesire', True, block=True)
     c.read_params()
     assert c.exit_enabled and not c.auto_exit_enabled  # exit desires switched on while driving: automatic exits wait
     c.update(car(vEgo=0., standstill=True), True, None)
@@ -1947,19 +1947,19 @@ class TestAutoExits(OpenpilotTestCase):
     c.update(car(vEgo=25.), True, exit_nav(400.))
     c.read_params()
     assert c.auto_exit_enabled  # and stay on
-    params.put_bool('NavAutoExit', False)
+    params.put_bool('NavAutoExit', False, block=True)
     c.read_params()
     assert not c.auto_exit_enabled  # off at once
 
   def test_through_desire_helper(self):
     params = Params()
     for key, value in [('NavTurnDesire', False), ('NavExitDesire', True), ('NavAutoExit', True), ('NavAutoTurn', False)]:
-      params.put_bool(key, value)
+      params.put_bool(key, value, block=True)
     dh = DesireHelper()
     desires = [run_once(dh, car(vEgo=25.), exit_nav(110.)) for _ in range(round(3. / DT_MDL))]
     assert log.Desire.keepRight in desires and dh.nav_desire.auto_exit
     # the setting needs exit desires
-    params.put_bool('NavExitDesire', False)
+    params.put_bool('NavExitDesire', False, block=True)
     dh = DesireHelper()
     assert all(run_once(dh, car(vEgo=25.), exit_nav(110.)) == log.Desire.none for _ in range(round(3. / DT_MDL)))
 
@@ -2153,10 +2153,10 @@ class TestDesireHelperNavigation(OpenpilotTestCase):
       assert run_once(desire_helper(turns=False, exits=False, lane_turns=True), carstate, inputs, frames=10) == expected
 
   def test_settings_from_params(self):
-    Params().put_bool("NavTurnDesire", True)
+    Params().put_bool("NavTurnDesire", True, block=True)
     dh = DesireHelper()
     assert len(pulses(drive(dh, 60., 5., 8., carstate=car(vEgo=5., rightBlinker=True)))) == 1
-    Params().put_bool("NavTurnDesire", False)
+    Params().put_bool("NavTurnDesire", False, block=True)
     drive(dh, 300., 5., 3., carstate=car(vEgo=5.), modifier='left')  # the next maneuver, while the setting is read again
     assert not pulses(drive(dh, 60., 5., 8., carstate=car(vEgo=5., leftBlinker=True), modifier='left'))
 
