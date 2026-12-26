@@ -10,6 +10,7 @@ just like a bay), how the driver ends it, and that every approach still gives th
 one turn command. Closed loop through the real DesireHelper, on real model, route, car and plan messages of a synthetic road.
 """
 import ast
+import json
 import copy
 import dataclasses
 import math
@@ -49,6 +50,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.tests.test_nav_far_turn import 
 from openpilot.sunnypilot.selfdrive.controls.lib.tests.test_nav_far_turn_wiring import MODELDS
 from openpilot.sunnypilot.selfdrive.controls.lib.tests.test_nav_turn_speed import source
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EVENTS_SP, ET, EventsSP, Priority
+from openpilot.sunnypilot.sunnylink.tools.compile_settings_ui import DEFAULT_OUT
 
 EventName = log.OnroadEvent.EventName
 EventNameSP = custom.OnroadEventSP.EventName
@@ -1255,6 +1257,17 @@ class TestTurnLaneWiring(OpenpilotTestCase):
     flags, kind, default = (part.strip() for part in entries[0].split(','))
     assert flags == 'PERSISTENT' and kind == 'BOOL' and default == '"0"'
 
+
+  def test_sunnylink_item(self):
+    with open(DEFAULT_OUT) as f:
+      schema = json.load(f)
+    section = next(section for panel in schema['panels'] if panel['id'] == 'steering' for section in panel['sections'] if section['id'] == 'navigation')
+    keys = [item['key'] for item in section['items']]
+    assert keys[keys.index('NavAutoTurnFarSide') + 1] == 'NavAutoTurnLane'
+    item = section['items'][keys.index('NavAutoTurnLane')]
+    assert item['widget'] == 'toggle' and item['title'] == 'Automatic Turn Lanes (Alpha)'
+    assert item['enablement'] == [{'type': 'offroad_only'}, {'type': 'param', 'key': 'NavigationEnabled', 'equals': True},
+                                  {'type': 'param', 'key': 'NavAutoTurn', 'equals': True}]
 
   def test_modelds_publish_it(self):
     for modeld in MODELDS:

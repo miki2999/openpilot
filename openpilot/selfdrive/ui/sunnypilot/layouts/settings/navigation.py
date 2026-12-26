@@ -7,6 +7,7 @@ See the LICENSE.md file in the root directory for more details.
 import time
 
 from openpilot.common.params import Params
+from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.sunnypilot.navd.navweb import PORT, access_pin, wifi_address
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.sunnypilot.widgets.list_view import toggle_item_sp
@@ -30,6 +31,9 @@ class NavigationLayout(Widget):
 
   def _nav_on(self) -> bool:
     return self._params.get_bool("NavigationEnabled")
+
+  def _parked_with(self, param: str) -> bool:
+    return ui_state.is_offroad() and self._nav_on() and self._params.get_bool(param)
 
   def _page_address(self) -> str:
     now = time.monotonic()
@@ -57,9 +61,25 @@ class NavigationLayout(Widget):
                         "for your blinker. The comma can't signal for you: signal yourself, others don't know the car is turning. " +
                         "The car does not watch for pedestrians, cyclists or cross traffic. Steer, or press the gas before it starts, to stop it."),
                      param="NavAutoTurn", enabled=self._nav_on),
+      toggle_item_sp(tr("Automatic Left Turns (Alpha)"),
+                     tr("DANGER: the car does NOT see oncoming traffic or red arrows and doesn't judge gaps. Needs Automatic Right Turns. " +
+                        "Turns left without the blinker, across oncoming traffic, only from a lane beside a raised median or curb, and only " +
+                        "where the speed limit is known and 72 km/h or less. A chime sounds at least 2 seconds before. " +
+                        "Braking also turns the steering off: finish the turn yourself. Change it while parked."),
+                     param="NavAutoTurnFarSide", enabled=lambda: self._parked_with("NavAutoTurn")),
+      toggle_item_sp(tr("Automatic Turn Lanes (Alpha)"),
+                     tr("Moves without the blinker into a right turn lane that opens beside the car before a route turn. Needs Automatic Right " +
+                        "Turns. It can mistake a bike lane, a bus bay or a parking lane for a turn lane. Steer against it to stay in your " +
+                        "lane. Its limits were set without real drives. Change it while parked."),
+                     param="NavAutoTurnLane", enabled=lambda: self._parked_with("NavAutoTurn")),
       toggle_item_sp(tr("Route Exits with a Nudge (Alpha)"),
                      tr("Near a route exit or fork, a light nudge of the wheel toward it keeps the car on that side."),
                      param="NavExitDesire", enabled=self._nav_on),
+      toggle_item_sp(tr("Automatic Exits (Alpha)"),
+                     tr("Takes a route exit or fork on the right without a nudge or the blinker, when the car is already in the outermost lane. " +
+                        "It never changes lanes for it, and doesn't slow for the ramp until its curve: be ready to brake. Needs Route Exits " +
+                        "with a Nudge. Change it while parked."),
+                     param="NavAutoExit", enabled=lambda: self._parked_with("NavExitDesire")),
     ]
 
   def _render(self, rect):

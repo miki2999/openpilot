@@ -9,6 +9,7 @@ posted limit, selfdrived's alerts and their texts. Processes are read from their
 pieces.
 """
 import ast
+import json
 import dataclasses
 import re
 import textwrap
@@ -34,6 +35,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.tests.test_nav_desire import Fa
 from openpilot.sunnypilot.selfdrive.controls.lib.tests.test_nav_far_turn import far_controller, far_nav
 from openpilot.sunnypilot.selfdrive.controls.lib.tests.test_nav_turn_speed import services, source
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EVENTS_SP, ET, Alert, EventsSP, Priority
+from openpilot.sunnypilot.sunnylink.tools.compile_settings_ui import DEFAULT_OUT
 
 EventName = log.OnroadEvent.EventName
 EventNameSP = custom.OnroadEventSP.EventName
@@ -260,3 +262,14 @@ class TestSetting(OpenpilotTestCase):
     assert len(entries) == 1
     flags, kind, default = (part.strip() for part in entries[0].split(','))
     assert flags == 'PERSISTENT' and kind == 'BOOL' and default == '"0"'
+
+  def test_sunnylink_item(self):
+    with open(DEFAULT_OUT) as f:
+      schema = json.load(f)
+    section = next(section for panel in schema['panels'] if panel['id'] == 'steering' for section in panel['sections'] if section['id'] == 'navigation')
+    keys = [item['key'] for item in section['items']]
+    assert keys[keys.index('NavAutoTurn') + 1] == 'NavAutoTurnFarSide'
+    item = section['items'][keys.index('NavAutoTurnFarSide')]
+    assert item['widget'] == 'toggle' and item['title'] == 'Automatic Left Turns (Alpha)'
+    assert item['enablement'] == [{'type': 'offroad_only'}, {'type': 'param', 'key': 'NavigationEnabled', 'equals': True},
+                                  {'type': 'param', 'key': 'NavAutoTurn', 'equals': True}]

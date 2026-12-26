@@ -1,6 +1,6 @@
 > From [SeanLouei/openpilot](https://github.com/SeanLouei/openpilot), branch `nav`, 2f7f62e3a. In this fork the settings are under
-> Settings, Navigation on the comma 3X, the phone page asks for a PIN, and these are left out: automatic left turns, automatic
-> turn lanes, automatic exits, phone GPS and the GPS reset. The text below is the original and still mentions them.
+> Settings, Navigation on the comma 3X, the phone page asks for a PIN, and these are left out: left turns on any
+> road (across ordinary two-way roads), phone GPS and the GPS reset. The text below is the original and still mentions them.
 
 # Route-assisted turns and exits
 
