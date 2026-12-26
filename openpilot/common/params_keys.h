@@ -261,6 +261,21 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"LaneTurnValue", {PERSISTENT | BACKUP, FLOAT, "19.0"}},
     {"Blendful", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"PlanplusControl", {PERSISTENT | BACKUP, FLOAT, "1.0"}},
+    {"NavAutoExit", {PERSISTENT, BOOL, "0"}},
+    {"NavAutoTurn", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"NavAutoTurnFarAnyRoad", {PERSISTENT, BOOL, "0"}},
+    {"NavAutoTurnFarSide", {PERSISTENT, BOOL, "0"}},
+    {"NavAutoTurnLane", {PERSISTENT, BOOL, "0"}},
+    {"NavExitDesire", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"NavTurnDesire", {PERSISTENT | BACKUP, BOOL, "0"}},
+
+    // navigation
+    {"MapboxToken", {PERSISTENT | DONT_LOG, STRING}},
+    {"NavWebPin", {PERSISTENT | DONT_LOG, STRING}},
+    {"PhoneGps", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"PhoneGpsHost", {PERSISTENT, STRING}},
+    {"PhoneGpsPort", {PERSISTENT, INT, "11123"}},
+    {"PhoneGpsStatus", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, JSON}},
 
     // mapd
     {"MapAdvisorySpeedLimit", {CLEAR_ON_ONROAD_TRANSITION, FLOAT}},
