@@ -99,7 +99,11 @@ class LongitudinalPlannerSP:
 
     self.events_sp.clear()
     self.e2e_alerts_helper.update(sm, self.events_sp)
-    self.traffic_light_helper.update(sm, self.events_sp)
+    self.traffic_light_helper.update(sm, self.events_sp, self.output_a_target)
+
+  def red_light_candidates(self) -> list[tuple[float, bool]]:
+    helper = self.traffic_light_helper
+    return [] if helper.accel is None else [(helper.accel, helper.should_stop)]
 
   def publish_longitudinal_plan_sp(self, sm: messaging.SubMaster, pm: messaging.PubMaster) -> None:
     plan_sp_send = messaging.new_message('longitudinalPlanSP')

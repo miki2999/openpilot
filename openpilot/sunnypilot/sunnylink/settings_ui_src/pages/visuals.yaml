@@ -105,6 +105,10 @@ sections:
     widget: toggle
     title: Car Traffic Light (Alpha)
     description: Shows the traffic light the car itself reports and its distance, and warns when openpilot is not braking enough for a red light. It never brakes by itself. The light can belong to another lane, and it may be missing or wrong. It is the driver's responsibility to observe their environment and make decisions accordingly.
+  - key: RedLightStop
+    widget: toggle
+    title: Red Light Stop (Alpha)
+    description: Brakes harder when the model is already slowing for a red light but would stop too far, using the distance the car reports. Needs Car Traffic Light and openpilot longitudinal control. It never speeds the car up, and pressing the gas cancels it. It does not catch every red light. It is the driver's responsibility to observe their environment and brake when needed.
   - key: LeadDepartAlert
     widget: toggle
     title: Lead Departure Alert (Beta)

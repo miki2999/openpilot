@@ -73,6 +73,14 @@ class VisualsLayout(Widget):
            "It is the driver's responsibility to observe their environment and make decisions accordingly."),
         None,
       ),
+      "RedLightStop": (
+        lambda: tr("Red Light Stop (Alpha)"),
+        tr("Brakes harder when the model is already slowing for a red light but would stop too far, using the distance the car reports. " +
+           "Needs Car Traffic Light and openpilot longitudinal control." +
+           "<br>It never speeds the car up, and pressing the gas cancels it. It does not catch every red light. " +
+           "It is the driver's responsibility to observe their environment and brake when needed."),
+        None,
+      ),
       "LeadDepartAlert": (
         lambda: tr("Lead Departure Alert (Beta)"),
         tr("A chime and on-screen alert will play when you are stopped, and the vehicle in front of you start moving." +
