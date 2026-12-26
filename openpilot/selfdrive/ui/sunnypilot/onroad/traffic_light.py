@@ -36,7 +36,7 @@ class TrafficLightRenderer:
     if self._color not in COLORS:
       return
 
-    box = rl.Rectangle(rect.x + rect.width / 2 - SIZE / 2, rect.y + 330, SIZE, SIZE + 55)
+    box = rl.Rectangle(rect.x + rect.width / 2 - SIZE / 2, rect.y + 345, SIZE, SIZE + 55)
     rl.draw_rectangle_rounded(box, 0.3, 10, rl.Color(0, 0, 0, 150))
     rl.draw_circle_v(rl.Vector2(box.x + SIZE / 2, box.y + SIZE / 2 + 5), SIZE / 2 - 18, COLORS[self._color])
 
