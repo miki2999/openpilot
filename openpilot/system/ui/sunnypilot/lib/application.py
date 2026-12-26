@@ -13,7 +13,7 @@ SHOW_MOUSE_COORDS = os.getenv("SHOW_MOUSE_COORDS") == "1"
 SUNNYPILOT_UI = os.getenv("SUNNYPILOT_UI", "1") == "1"
 
 # Font for right-to-left text that isn't part of the UI translations (e.g. Hebrew OSM road names)
-RTL_FONT = "NotoSansHebrew-SemiBold.ttf"
+RTL_FONT = "unifont.otf"  # already bundled and has Hebrew
 RTL_FONT_KEY = "_rtl"
 RTL_FONT_SIZE = 96
 RTL_FONT_CODEPOINTS = sorted({
