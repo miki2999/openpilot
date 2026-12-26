@@ -10,7 +10,6 @@ pieces.
 """
 import ast
 import dataclasses
-import json
 import re
 import textwrap
 import time
@@ -35,7 +34,6 @@ from openpilot.sunnypilot.selfdrive.controls.lib.tests.test_nav_desire import Fa
 from openpilot.sunnypilot.selfdrive.controls.lib.tests.test_nav_far_turn import far_controller, far_nav
 from openpilot.sunnypilot.selfdrive.controls.lib.tests.test_nav_turn_speed import services, source
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EVENTS_SP, ET, Alert, EventsSP, Priority
-from openpilot.sunnypilot.sunnylink.tools.compile_settings_ui import DEFAULT_OUT
 
 EventName = log.OnroadEvent.EventName
 EventNameSP = custom.OnroadEventSP.EventName

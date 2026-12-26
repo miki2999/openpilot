@@ -28,7 +28,7 @@ class NavigationLayout(Widget):
     items = self._initialize_items()
     self._scroller = Scroller(items, line_separator=True, spacing=0)
 
-  def _enabled(self) -> bool:
+  def _nav_on(self) -> bool:
     return self._params.get_bool("NavigationEnabled")
 
   def _page_address(self) -> str:
@@ -37,7 +37,7 @@ class NavigationLayout(Widget):
       address = wifi_address()
       self._address = f"http://{address}:{PORT}" if address else tr("Connect to Wi-Fi")
       self._address_time = now
-    return self._address if self._enabled() else tr("Off")
+    return self._address if self._nav_on() else tr("Off")
 
   def _initialize_items(self):
     return [
@@ -51,15 +51,15 @@ class NavigationLayout(Widget):
       toggle_item_sp(tr("Route Turns with Blinker (Alpha)"),
                      tr("Signal toward the route's next turn and the car slows down and turns there. Needs openpilot longitudinal control. " +
                         "The car does not watch for oncoming traffic, pedestrians or cyclists."),
-                     param="NavTurnDesire", enabled=self._enabled),
+                     param="NavTurnDesire", enabled=self._nav_on),
       toggle_item_sp(tr("Automatic Right Turns (Alpha)"),
                      tr("Slows for every route turn, and turns right without the blinker when the car is in the curb lane. Other turns wait " +
                         "for your blinker. The comma can't signal for you: signal yourself, others don't know the car is turning. " +
                         "The car does not watch for pedestrians, cyclists or cross traffic. Steer, or press the gas before it starts, to stop it."),
-                     param="NavAutoTurn", enabled=self._enabled),
+                     param="NavAutoTurn", enabled=self._nav_on),
       toggle_item_sp(tr("Route Exits with a Nudge (Alpha)"),
                      tr("Near a route exit or fork, a light nudge of the wheel toward it keeps the car on that side."),
-                     param="NavExitDesire", enabled=self._enabled),
+                     param="NavExitDesire", enabled=self._nav_on),
     ]
 
   def _render(self, rect):

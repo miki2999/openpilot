@@ -12,7 +12,6 @@ one turn command. Closed loop through the real DesireHelper, on real model, rout
 import ast
 import copy
 import dataclasses
-import json
 import math
 import random
 import re
@@ -47,10 +46,9 @@ from openpilot.sunnypilot.selfdrive.controls.lib.nav_desire import NAV_TURN_DECE
 from openpilot.sunnypilot.selfdrive.controls.lib.nav_turn_speed import NavTurnSpeedController
 from openpilot.sunnypilot.selfdrive.controls.lib.tests.test_nav_desire import FakeSubMaster, car_state
 from openpilot.sunnypilot.selfdrive.controls.lib.tests.test_nav_far_turn import guidance
-from openpilot.sunnypilot.selfdrive.controls.lib.tests.test_nav_far_turn_wiring import MODELDS, calls, method
+from openpilot.sunnypilot.selfdrive.controls.lib.tests.test_nav_far_turn_wiring import MODELDS
 from openpilot.sunnypilot.selfdrive.controls.lib.tests.test_nav_turn_speed import source
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EVENTS_SP, ET, EventsSP, Priority
-from openpilot.sunnypilot.sunnylink.tools.compile_settings_ui import DEFAULT_OUT
 
 EventName = log.OnroadEvent.EventName
 EventNameSP = custom.OnroadEventSP.EventName

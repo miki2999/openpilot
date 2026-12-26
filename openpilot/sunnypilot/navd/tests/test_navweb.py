@@ -491,7 +491,7 @@ class TestNavWeb(OpenpilotTestCase):
     navweb.position = (37.1, -122.1)  # a live fix wins
     assert proximity(navweb) == '-122.1,37.1'
     navweb.position = None
-    params.put("LastGPSPosition", json.dumps({'latitude': 37.5, 'longitude': -122.3}).encode())  # as osm_map_data writes it on macOS
+    params.put("LastGPSPosition", json.dumps({'latitude': 37.5, 'longitude': -122.3}).encode(), block=True)  # as osm_map_data writes it on macOS
     assert proximity(navweb) == '-122.3,37.5'
     for unreadable in (b'{}', b'not a position', messaging.new_message('gpsLocation').to_bytes(), messaging.new_message('gpsLocationExternal').to_bytes()):
       params.put("LastGPSPosition", unreadable, block=True)
