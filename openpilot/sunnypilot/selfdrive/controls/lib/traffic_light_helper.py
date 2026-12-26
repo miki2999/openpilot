@@ -14,12 +14,12 @@ NONE, RED = 0, 1
 
 SWITCH_TIME = 0.3  # s, a new color has to last this long
 HOLD_TIME = 1.0  # s, the car drops the light for a moment now and then
-RED_TIME = 1.0  # s of red before an alert
+RED_TIME = 0.5  # s of red before an alert
 MIN_SPEED = 3.0  # m/s
-MAX_DISTANCE = 100.0  # m
+MAX_DISTANCE = 70.0  # m, further away it is often another light, seen for a moment
 OVERSHOOT = 3.0  # m past the line at the current braking
 MIN_DECEL_NEEDED = 1.2  # m/s^2, below this there is plenty of time to brake later
-ALERT_TIME = 0.3  # s
+ALERT_TIME = 0.2  # s
 
 
 class TrafficLightHelper:
@@ -68,8 +68,8 @@ class TrafficLightHelper:
   def _update_alert(self, v_ego: float, decel: float, allowed: bool) -> None:
     overshoots = v_ego ** 2 / (2 * max(decel, 0.1)) > self.distance + OVERSHOOT
     decel_needed = v_ego ** 2 / (2 * max(self.distance, 1.0))
-    danger = allowed and self._red_time > RED_TIME and v_ego > MIN_SPEED and self.distance < MAX_DISTANCE and \
-             overshoots and decel_needed > MIN_DECEL_NEEDED
+    danger = allowed and self._red_time > RED_TIME and self._lost_time == 0.0 and v_ego > MIN_SPEED and \
+             self.distance < MAX_DISTANCE and overshoots and decel_needed > MIN_DECEL_NEEDED
     self._overshoot_time = self._overshoot_time + DT_MDL if danger else 0.0
     self.alert = self._overshoot_time >= ALERT_TIME and not self._alerted
     self._alerted |= self.alert
