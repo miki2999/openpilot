@@ -311,6 +311,9 @@ struct LongitudinalPlanSP @0xf35cc4560bbf6ec2 {
   struct E2eAlerts {
     greenLightAlert @0 :Bool;
     leadDepartAlert @1 :Bool;
+    trafficLightColor @2 :UInt8;  # filtered CarStateSP.trafficLightColor, for display
+    stopLineDistance @3 :Float32;  # m
+    redLightAlert @4 :Bool;
   }
 }
 
@@ -360,6 +363,7 @@ struct OnroadEventSP @0xda96579883444c35 {
     e2eChime @23;
     laneChangeRoadEdge @24;
     bigModelReady @25;
+    redLightAhead @26;
   }
 }
 
@@ -453,6 +457,8 @@ struct BackupManagerSP @0xf98d843bfd7004a3 {
 
 struct CarStateSP @0xb86e6369214c01c8 {
   speedLimit @0 :Float32;
+  trafficLightColor @1 :UInt8;  # 0 none, 1 red, 2 green, 3 yellow
+  stopLineDistance @2 :Float32;  # m
 }
 
 struct LiveMapDataSP @0xf416ec09499d9d19 {

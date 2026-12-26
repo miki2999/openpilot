@@ -65,6 +65,14 @@ class VisualsLayout(Widget):
            "It is the driver's responsibility to observe their environment and make decisions accordingly."),
         None,
       ),
+      "CarTrafficLight": (
+        lambda: tr("Car Traffic Light (Alpha)"),
+        tr("Shows the traffic light the car itself reports and its distance, and warns when openpilot is not braking enough " +
+           "for a red light. It never brakes by itself." +
+           "<br>Note: The light can belong to another lane, and it may be missing or wrong. " +
+           "It is the driver's responsibility to observe their environment and make decisions accordingly."),
+        None,
+      ),
       "LeadDepartAlert": (
         lambda: tr("Lead Departure Alert (Beta)"),
         tr("A chime and on-screen alert will play when you are stopped, and the vehicle in front of you start moving." +

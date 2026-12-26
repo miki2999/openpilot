@@ -101,6 +101,10 @@ sections:
     description: 'A chime and on-screen alert will play when the traffic light you are waiting for turns green and you have
       no vehicle in front of you. On-screen visual alert is only available on comma 3X. Note: This chime is only designed
       as a notification. It is the driver''s responsibility to observe their environment and make decisions accordingly.'
+  - key: CarTrafficLight
+    widget: toggle
+    title: Car Traffic Light (Alpha)
+    description: Shows the traffic light the car itself reports and its distance, and warns when openpilot is not braking enough for a red light. It never brakes by itself. The light can belong to another lane, and it may be missing or wrong. It is the driver's responsibility to observe their environment and make decisions accordingly.
   - key: LeadDepartAlert
     widget: toggle
     title: Lead Departure Alert (Beta)
