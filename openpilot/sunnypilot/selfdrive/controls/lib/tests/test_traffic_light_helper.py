@@ -15,14 +15,19 @@ NONE, RED, GREEN = 0, 1, 2
 
 
 class TestTrafficLightHelper(OpenpilotTestCase):
-  def setup_method(self):
-    Params().put_bool("CarTrafficLight", True)
-    Params().put_bool("RedLightStop", False)
+  STOP = False
+
+  def start(self, enabled=True, stop=None):
+    Params().put_bool("CarTrafficLight", enabled, block=True)
+    Params().put_bool("RedLightStop", self.STOP if stop is None else stop, block=True)
     self.helper = TrafficLightHelper()
     self.events = []
 
+  def setup_method(self):
+    self.start()
+
   def step(self, color=RED, distance=40., v=13., accel=0., long_active=True, **car_state):
-    CS = dict(vEgo=v, aEgo=accel, gasPressed=False, brakePressed=False, leftBlinker=False, rightBlinker=False) | car_state
+    CS = {"vEgo": v, "aEgo": accel, "gasPressed": False, "brakePressed": False, "leftBlinker": False, "rightBlinker": False} | car_state
     sm = {"carState": SimpleNamespace(**CS), "carControl": SimpleNamespace(longActive=long_active),
           "carStateSP": SimpleNamespace(trafficLightColor=color, stopLineDistance=distance),
           "modelV2": SimpleNamespace(action=SimpleNamespace(desiredAcceleration=accel))}
@@ -68,18 +73,17 @@ class TestTrafficLightHelper(OpenpilotTestCase):
     assert self.helper.color == NONE
 
   def test_off_by_param(self):
-    Params().put_bool("CarTrafficLight", False)
-    self.helper = TrafficLightHelper()
+    self.start(enabled=False)
     assert self.approach() == 0 and self.helper.color == NONE
 
 
 class TestRedLightStop(TestTrafficLightHelper):
   """Everything above has to hold with the stop on too, except that it takes over from the warning"""
 
+  STOP = True
+
   def setup_method(self):
-    super().setup_method()
-    Params().put_bool("RedLightStop", True)
-    self.helper = TrafficLightHelper()
+    self.start()
 
   def drive(self, v=13., line=60., model=lambda t: -0.4, color=lambda t: RED, lag=0.3, seconds=25., **kwargs):
     """The car follows the lower of the model and the stop with a lag, the line is reported twice a second in whole meters"""
@@ -99,7 +103,7 @@ class TestRedLightStop(TestTrafficLightHelper):
 
   def test_stops_at_the_line(self):
     for v, line in ((8., 40.), (11., 50.), (13.5, 60.), (13.5, 68.)):
-      self.setup_method()
+      self.start()
       speed, left, lowest = self.drive(v=v, line=line)
       assert speed == 0. and 1.5 < left < 6.5, (v, line, speed, left)
       assert lowest > -2.7, (v, line, lowest)
@@ -120,7 +124,7 @@ class TestRedLightStop(TestTrafficLightHelper):
       self.step(color=GREEN, distance=20., v=8., accel=-0.4)
     assert self.helper.accel is None
 
-    self.setup_method()
+    self.start()
     self.drive(seconds=3.)
     assert self.helper.accel is not None
     self.step(distance=20., v=8., accel=-0.4, gasPressed=True)
@@ -144,7 +148,6 @@ class TestRedLightStop(TestTrafficLightHelper):
       distance -= v * DT_MDL
 
   def test_off_by_param_leaves_the_plan_alone(self):
-    Params().put_bool("RedLightStop", False)
-    self.helper = TrafficLightHelper()
+    self.start(stop=False)
     self.drive()
     assert self.helper.accel is None

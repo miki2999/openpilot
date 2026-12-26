@@ -1,15 +1,9 @@
-import pytest
+import unittest
 
 from openpilot.system.ui.sunnypilot.lib.bidi import has_rtl, visual_order
 
-
-@pytest.mark.parametrize("text", ["", "Main Street", "I-95 N", "Route 66 (Old)", "Rue de l'Église"])
-def test_ltr_unchanged(text):
-  assert not has_rtl(text)
-  assert visual_order(text) == text
-
-
-@pytest.mark.parametrize("logical, visual", [
+LTR = ["", "Main Street", "I-95 N", "Route 66 (Old)", "Rue de l'Église"]
+RTL = [  # logical, visual
   ("הרצל", "לצרה"),
   ("דרך בגין", "ןיגב ךרד"),
   ("כביש 6", "6 שיבכ"),
@@ -27,11 +21,21 @@ def test_ltr_unchanged(text):
   ("גרסה 1.0 (dev)", "(dev) 1.0 הסרג"),
   ("דרך Ayalon (North) סגורה", "הרוגס Ayalon (North) ךרד"),
   ("כביש 6 (צפון)", "(ןופצ) 6 שיבכ"),
-])
-def test_rtl_visual_order(logical, visual):
-  assert has_rtl(logical)
-  assert visual_order(logical) == visual
+]
 
 
-def test_strips_niqqud_and_bidi_controls():
-  assert visual_order("שָׁלוֹם\u200f") == "םולש"
+class TestBidi(unittest.TestCase):
+  def test_ltr_unchanged(self):
+    for text in LTR:
+      with self.subTest(text):
+        assert not has_rtl(text)
+        assert visual_order(text) == text
+
+  def test_rtl_visual_order(self):
+    for logical, visual in RTL:
+      with self.subTest(logical):
+        assert has_rtl(logical)
+        assert visual_order(logical) == visual
+
+  def test_strips_niqqud_and_bidi_controls(self):
+    assert visual_order("שָׁלוֹם\u200f") == "םולש"
