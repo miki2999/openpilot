@@ -20,9 +20,10 @@ from openpilot.selfdrive.selfdrived.alertmanager import OFFROAD_ALERTS
 from openpilot.selfdrive.ui.sunnypilot.ui_state import UIStateSP, DeviceSP
 
 BACKLIGHT_OFFROAD = 65 if HARDWARE.get_device_type() == "mici" else 50
-BACKLIGHT_MIN = 30  # the lowest backlight the display shows properly
+BACKLIGHT_MIN = 30 if HARDWARE.get_device_type() == "mici" else 10  # the lowest backlight the display shows properly
 # auto brightness goes below the backlight's floor by dimming the UI, down to 40% black
 BRIGHTNESS_MIN = BACKLIGHT_MIN * 0.6 if HARDWARE.get_device_type() == "mici" else BACKLIGHT_MIN
+ALERT_BRIGHTNESS_MIN = BRIGHTNESS_MIN if HARDWARE.get_device_type() == "mici" else 30  # alerts stay easy to see at night
 PARAM_UPDATE_TIME = 1 / 5.0
 
 
@@ -388,7 +389,7 @@ class Device(DeviceSP):
     brightness = self._brightness_filter.update(clipped_brightness)
 
     if gui_app.sunnypilot_ui():
-      brightness = DeviceSP.set_onroad_brightness(ui_state, self._awake, brightness, BRIGHTNESS_MIN, BACKLIGHT_MIN)
+      brightness = DeviceSP.set_onroad_brightness(ui_state, self._awake, brightness, ALERT_BRIGHTNESS_MIN, BACKLIGHT_MIN)
       brightness, dim = DeviceSP.backlight_and_dim(brightness, BACKLIGHT_MIN, dims=BRIGHTNESS_MIN < BACKLIGHT_MIN)
       gui_app.set_dim(dim)
     else:
