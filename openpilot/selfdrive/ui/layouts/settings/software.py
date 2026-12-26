@@ -78,7 +78,7 @@ class SoftwareLayout(Widget):
       self._download_btn,
       self._install_btn,
       self._branch_btn,
-      button_item(lambda: tr("Uninstall"), lambda: tr("UNINSTALL"), callback=self._on_uninstall),
+      button_item(lambda: tr("Uninstall"), lambda: tr("UNINSTALL"), callback=self._on_uninstall, enabled=lambda: not ui_state.engaged),
     ], line_separator=True, spacing=0)
 
   def show_event(self):
@@ -169,7 +169,7 @@ class SoftwareLayout(Widget):
 
   def _on_uninstall(self):
     def handle_uninstall_confirmation(result: DialogResult):
-      if result == DialogResult.CONFIRM:
+      if not ui_state.engaged and result == DialogResult.CONFIRM:
         ui_state.params.put_bool("DoUninstall", True, block=True)
 
     dialog = ConfirmDialog(tr("Are you sure you want to uninstall?"), tr("Uninstall"), callback=handle_uninstall_confirmation)
