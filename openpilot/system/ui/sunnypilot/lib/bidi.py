@@ -77,6 +77,7 @@ def visual_order(text: str) -> str:
 
   # raylib can't position combining marks (niqqud) and has no glyphs for bidi control characters
   text = "".join(ch for ch in text if unicodedata.category(ch) not in ("Mn", "Cf"))
+  text = text.replace("\u2011", "-")  # the font has no non-breaking hyphen
   classes = _base_classes(text)
   _resolve_brackets(text, classes)
 

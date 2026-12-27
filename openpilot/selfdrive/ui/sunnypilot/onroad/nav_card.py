@@ -37,6 +37,7 @@ FOOT_HEIGHT = 85
 DEV_UI_WIDTH = 200
 LANE_MAX_WIDTH = 150
 MAX_LANES = 8
+LABEL_SIZE = 56  # Hebrew has no capitals, so it looks smaller than the numbers beside it
 
 BACKGROUND = rl.Color(20, 23, 24, 225)
 ACCENT = rl.Color(93, 202, 165, 255)
@@ -186,10 +187,10 @@ class NavCardRenderer:
 
   def _draw_arrival(self, x: float, y: float, right: bool) -> None:
     """The time of arrival with its label on the right, as Hebrew reads."""
-    label, value = measure_text_cached(gui_app.rtl_font(), visual_order(ARRIVAL_TEXT), 48).x, measure_text_cached(self._font, self._arrival, 48).x
+    label, value = measure_text_cached(gui_app.rtl_font(), visual_order(ARRIVAL_TEXT), LABEL_SIZE).x, measure_text_cached(self._font, self._arrival, 48).x
     left = x - label - value - 16 if right else x
     self._text(self._arrival, left, y, 48, MUTED, value)
-    self._text(ARRIVAL_TEXT, left + value + 16, y, 48, MUTED, label)
+    self._text(ARRIVAL_TEXT, left + value + 16, y, LABEL_SIZE, MUTED, label)
 
   def _draw_lanes(self, lanes, modifier: str, x: float, y: float, width: float) -> None:
     slot = min(LANE_MAX_WIDTH, width / len(lanes))
@@ -238,7 +239,8 @@ class NavCardRenderer:
     if street:
       rtl = has_rtl(street)
       font = gui_app.rtl_font() if rtl else self._font
-      size = 64 if measure_text_cached(font, visual_order(street), 64).x <= width - 2 * PADDING else 48
+      large, small = (78, 58) if rtl else (64, 48)
+      size = large if measure_text_cached(font, visual_order(street), large).x <= width - 2 * PADDING else small
       self._text(street, x + width - PADDING if rtl else x + PADDING, y + STREET_HEIGHT / 2 - 8, size, rl.WHITE, width - 2 * PADDING, right=rtl)
       y += STREET_HEIGHT
     if lanes:
@@ -250,7 +252,7 @@ class NavCardRenderer:
     maneuvers = instruction.allManeuvers
     if len(maneuvers) > 1:
       right = x + width - PADDING
-      right -= self._text(THEN_TEXT, right, center, 48, MUTED, 150, right=True) + 40
+      right -= self._text(THEN_TEXT, right, center, LABEL_SIZE, MUTED, 150, right=True) + 40
       draw_maneuver(right, center, 52, maneuvers[1].type, maneuvers[1].modifier, rl.WHITE)
       self._text(distance_text(maneuvers[1].distance - maneuvers[0].distance), right - 42, center, 48, rl.WHITE, 180, right=True)
       self._draw_arrival(x + PADDING, center, right=False)

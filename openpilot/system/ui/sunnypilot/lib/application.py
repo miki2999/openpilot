@@ -13,15 +13,15 @@ SHOW_MOUSE_COORDS = os.getenv("SHOW_MOUSE_COORDS") == "1"
 SUNNYPILOT_UI = os.getenv("SUNNYPILOT_UI", "1") == "1"
 
 # Font for right-to-left text that isn't part of the UI translations (e.g. Hebrew OSM road names)
-RTL_FONT = "unifont.otf"  # already bundled and has Hebrew
+RTL_FONT = "Heebo-SemiBold.ttf"  # Hebrew that goes with Inter; license in Heebo-OFL.txt
 RTL_FONT_KEY = "_rtl"
 RTL_FONT_SIZE = 96
 RTL_FONT_CODEPOINTS = sorted({
   *range(32, 127),          # ASCII
   *range(0x05BE, 0x05C0),   # maqaf, paseq
   *range(0x05D0, 0x05EB),   # Hebrew letters
-  *range(0x05EF, 0x05F5),   # Yiddish ligatures, geresh, gershayim
-  *map(ord, "–‑…’״׳"),
+  *range(0x05F0, 0x05F5),   # Yiddish ligatures, geresh, gershayim
+  *map(ord, "–…’״׳"),
 })
 
 
