@@ -13,6 +13,7 @@ from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.helpers import PHONE, fix_delay, latest_gps_source
 from openpilot.selfdrive.navigation.route import bearing, cumulative_distance, local_meters, nearest_segment, point_along, project_onto_path
+from openpilot.sunnypilot.navd.israel import in_israel
 
 REROUTE_DISTANCE = 25
 MANEUVER_TRANSITION_THRESHOLD = 10
@@ -301,6 +302,8 @@ class RouteEngine:
     lang = self.params.get('LanguageSetting')
     if lang is not None:
       lang = lang.replace('main_', '')
+    if in_israel(self.last_position[1], self.last_position[0]):
+      lang = 'he'
 
     host, token = self.directions_auth()
 
@@ -388,6 +391,7 @@ class RouteEngine:
     maneuver_distance = distance_to_maneuver - self.last_speed * fix_age
     msg.navInstruction.maneuverDistance = maneuver_distance
     set_banner(msg.navInstruction, banner_step['bannerInstructions'], maneuver_distance)
+    msg.navInstruction.allManeuvers = self.next_maneuvers(maneuver_distance)
 
     # Total remaining distance and time: the rest of this step, then every step after it. So the maneuver's distance to the
     # destination is the later steps' sum, whatever the GPS does, which is how controls tell a GPS jump from the next maneuver.
@@ -406,6 +410,18 @@ class RouteEngine:
       self.end_navigation()
     elif not road_ahead and distance_to_maneuver < -MANEUVER_TRANSITION_THRESHOLD and self.step_idx + 1 < len(self.route):
       self.next_step()
+
+  def next_maneuvers(self, distance: float) -> list[dict]:
+    """The maneuver at distance (m) and the one after it, for display."""
+    assert self.route is not None and self.step_idx is not None
+    maneuvers = []
+    for i, step in enumerate(self.route[self.step_idx:self.step_idx + 2]):
+      kind, modifier = step_maneuver(step)
+      if not kind:
+        break
+      distance += step['distance'] if i else 0.
+      maneuvers.append({'distance': distance, 'type': kind, 'modifier': modifier})
+    return maneuvers
 
   def follow_leaving(self, along: float, offset: float, course_off: float, course_counts: bool) -> None:
     """Whether the car went off along another road: heading LEAVING_COURSE off the step's direction there and along the route

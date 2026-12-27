@@ -10,7 +10,7 @@ from openpilot.common.params import Params
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.sunnypilot.navd.navweb import PORT, access_pin, wifi_address
 from openpilot.system.ui.lib.multilang import tr
-from openpilot.system.ui.sunnypilot.widgets.list_view import toggle_item_sp
+from openpilot.system.ui.sunnypilot.widgets.list_view import multiple_button_item_sp, toggle_item_sp
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.list_view import text_item
 from openpilot.system.ui.widgets.scroller_tici import Scroller
@@ -52,6 +52,15 @@ class NavigationLayout(Widget):
       text_item(lambda: tr("Phone Page"), self._page_address,
                 tr("Open this address on a phone on the same Wi-Fi or hotspot to set the destination and the Mapbox token.")),
       text_item(lambda: tr("PIN"), lambda: self._pin, tr("The page asks for it once on each phone.")),
+      toggle_item_sp(tr("Route Card"),
+                     tr("Shows the route's next turn on the driving screen: a small card, and a full one with the street and lanes near the turn. " +
+                        "It doesn't change how the car drives."),
+                     param="NavCard", enabled=self._nav_on),
+      multiple_button_item_sp(lambda: tr("Turn Screen On"),
+                              lambda: tr("When the driving screen is set to go dark (Display, Onroad Brightness), a route can turn it on: only near " +
+                                         "turns, or as long as there is a route. It works with the card switched off, too."),
+                              buttons=[lambda: tr("Off"), lambda: tr("Near Turns"), lambda: tr("Always")], button_width=300,
+                              param="NavScreenWake"),
       toggle_item_sp(tr("Route Turns with Blinker (Alpha)"),
                      tr("Signal toward the route's next turn and the car slows down and turns there. Needs openpilot longitudinal control. " +
                         "The car does not watch for oncoming traffic, pedestrians or cyclists."),

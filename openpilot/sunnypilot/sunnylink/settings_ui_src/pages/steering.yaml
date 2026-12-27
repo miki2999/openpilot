@@ -270,6 +270,29 @@ sections:
   title: Navigation
   description: Turn and exit desires confirmed against the navigation route, once Navigation (Alpha) is on in Developer
   items:
+  - key: NavCard
+    widget: toggle
+    title: Route Card
+    description: Shows the route's next turn on the driving screen, as a small card, and a full one with the street and lanes near the turn. It does not change how the car drives.
+    visibility:
+    - $ref: '#/macros/hide_on_mici'
+    enablement:
+    - type: param
+      key: NavigationEnabled
+      equals: true
+  - key: NavScreenWake
+    widget: option
+    title: Turn Screen On
+    description: When the driving screen is set to go dark (Display, Onroad Brightness), a route can turn it on, only near turns or as long as there is a route. It works with the card switched off, too.
+    options:
+    - value: 0
+      label: 'Off'
+    - value: 1
+      label: Near Turns
+    - value: 2
+      label: Always
+    visibility:
+    - $ref: '#/macros/hide_on_mici'
   - key: NavTurnDesire
     widget: toggle
     title: Navigation Turn Desires

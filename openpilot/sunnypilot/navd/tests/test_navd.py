@@ -59,6 +59,16 @@ class TestDirectionsAuth(OpenpilotTestCase):
       url, token = directions_request(route_engine({}))
     assert url.startswith('https://api.commadotai.com/v1/nav/') and token == 'device-token'
 
+  def test_hebrew_in_israel(self):
+    for position, language in (((34.78, 32.08), 'he'), ((-122.42, 37.77), 'en')):
+      engine = route_engine({'LanguageSetting': 'main_en'})
+      engine.last_position = position
+      response = MagicMock(status_code=200)
+      response.json.return_value = {'routes': []}
+      with patch('requests.get', return_value=response) as get:
+        engine.calculate_route((position[0] + 0.01, position[1]))
+      assert get.call_args.kwargs['params']['language'] == language
+
   def test_token_stays_out_of_logs(self):
     engine = route_engine({'MapboxToken': 'pk.secret'})
     error = requests.ConnectionError("Max retries exceeded with url: /directions/v5/mapbox/driving-traffic/0,0;0.002,0?access_token=pk.secret")
@@ -129,6 +139,17 @@ class TestGpsLoss(OpenpilotTestCase):
       sm.recv_time['gpsLocation'] = time.monotonic()
       engine.update()
       assert last().valid
+
+
+class TestNextManeuvers(OpenpilotTestCase):
+  def test_the_next_two(self):
+    engine = route_engine({})
+    names = [('turn', 'right'), ('turn', 'left'), ('arrive', 'straight')]
+    engine.route = [{'distance': 100. * (i + 1), 'bannerInstructions': [{'primary': {'type': kind, 'modifier': modifier}}]}
+                    for i, (kind, modifier) in enumerate(names)] + [{'distance': 0., 'bannerInstructions': []}]
+    expected = {0: [(40., *names[0]), (240., *names[1])], 1: [(40., *names[1]), (340., *names[2])], 2: [(40., *names[2])], 3: []}
+    for engine.step_idx, maneuvers in expected.items():
+      assert [(m['distance'], m['type'], m['modifier']) for m in engine.next_maneuvers(40.)] == maneuvers
 
 
 def step(points, banner_type, modifier):

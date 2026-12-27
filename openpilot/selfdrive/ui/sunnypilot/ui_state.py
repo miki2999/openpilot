@@ -5,7 +5,7 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 from collections.abc import Callable
-from enum import Enum
+from enum import Enum, IntEnum
 
 from openpilot.cereal import messaging, log, custom
 from opendbc.car.structs import car
@@ -27,6 +27,13 @@ class OnroadTimerStatus(Enum):
   NONE = 0
   PAUSE = 1
   RESUME = 2
+
+
+class NavScreenWake(IntEnum):
+  """When the route turns a dark screen on"""
+  OFF = 0
+  TURNS = 1
+  ALWAYS = 2
 
 
 class UIStateSP:
@@ -60,6 +67,8 @@ class UIStateSP:
     self.custom_interactive_timeout: int = 0
     self.developer_ui = None
     self.hide_v_ego_ui: bool = False
+    self.nav_card: bool = False
+    self.nav_screen_wake: int = NavScreenWake.OFF
     self.onroad_brightness: int = 0
     self.onroad_brightness_timer: int = 0
     self.onroad_brightness_timer_param: int = 0
@@ -184,6 +193,8 @@ class UIStateSP:
     self.custom_interactive_timeout = self.params.get("InteractivityTimeout", return_default=True)
     self.developer_ui = self.params.get("DevUIInfo")
     self.hide_v_ego_ui = self.params.get_bool("HideVEgoUI")
+    self.nav_card = self.params.get_bool("NavCard")
+    self.nav_screen_wake = self.params.get("NavScreenWake", return_default=True)
     self.onroad_brightness = int(float(self.params.get("OnroadScreenOffBrightness", return_default=True)))
     self.onroad_brightness_timer_param = self.params.get("OnroadScreenOffTimer", return_default=True)
     self.rainbow_path = self.params.get_bool("RainbowMode")

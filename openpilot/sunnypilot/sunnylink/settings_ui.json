@@ -506,6 +506,59 @@
           "description": "Turn and exit desires confirmed against the navigation route, once Navigation (Alpha) is on in Developer",
           "items": [
             {
+              "key": "NavCard",
+              "widget": "toggle",
+              "title": "Route Card",
+              "description": "Shows the route's next turn on the driving screen, as a small card, and a full one with the street and lanes near the turn. It does not change how the car drives.",
+              "visibility": [
+                {
+                  "type": "not",
+                  "condition": {
+                    "type": "capability",
+                    "field": "device_type",
+                    "equals": "mici"
+                  }
+                }
+              ],
+              "enablement": [
+                {
+                  "type": "param",
+                  "key": "NavigationEnabled",
+                  "equals": true
+                }
+              ]
+            },
+            {
+              "key": "NavScreenWake",
+              "widget": "option",
+              "title": "Turn Screen On",
+              "description": "When the driving screen is set to go dark (Display, Onroad Brightness), a route can turn it on, only near turns or as long as there is a route. It works with the card switched off, too.",
+              "options": [
+                {
+                  "value": 0,
+                  "label": "Off"
+                },
+                {
+                  "value": 1,
+                  "label": "Near Turns"
+                },
+                {
+                  "value": 2,
+                  "label": "Always"
+                }
+              ],
+              "visibility": [
+                {
+                  "type": "not",
+                  "condition": {
+                    "type": "capability",
+                    "field": "device_type",
+                    "equals": "mici"
+                  }
+                }
+              ]
+            },
+            {
               "key": "NavTurnDesire",
               "widget": "toggle",
               "title": "Navigation Turn Desires",
@@ -1888,13 +1941,8 @@
               "key": "NavigationEnabled",
               "widget": "toggle",
               "title": "Navigation (Alpha)",
-              "description": "Turn-by-turn navigation with a route map. Set a destination from your phone at http://<device IP>:8082, with both on your phone's hotspot or your home Wi-Fi. The page has no password, and anyone on the same Wi-Fi network can open it and change your destination, so never use the comma's own hotspot or public Wi-Fi. It is served only over Wi-Fi, never over the comma's cellular data.",
+              "description": "Turn-by-turn navigation with a route map. Set a destination from your phone at http://<device IP>:8082, with both on your phone's hotspot or your home Wi-Fi. The page asks for the PIN shown on the comma 3X in Settings, Navigation. Don't use it on public Wi-Fi. It is served only over Wi-Fi, never over the comma's cellular data.",
               "visibility": [
-                {
-                  "type": "capability",
-                  "field": "device_type",
-                  "equals": "mici"
-                },
                 {
                   "type": "not",
                   "condition": {
