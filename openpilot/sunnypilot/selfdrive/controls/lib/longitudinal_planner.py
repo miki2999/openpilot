@@ -8,10 +8,14 @@ See the LICENSE.md file in the root directory for more details.
 from openpilot.cereal import messaging, custom
 from opendbc.car import structs
 from openpilot.common.constants import CV
+from openpilot.common.params import Params
+from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
 from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_alerts_helper import E2EAlertsHelper
 from openpilot.sunnypilot.selfdrive.controls.lib.nav_turn_speed import NavTurnSpeedController
+from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD
+from openpilot.sunnypilot.selfdrive.controls.lib.open_road_pace import OpenRoadPace
 from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.smart_cruise_control import SmartCruiseControl
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver
@@ -45,6 +49,10 @@ class LongitudinalPlannerSP:
     self.source = LongitudinalPlanSource.cruise
     self.e2e_alerts_helper = E2EAlertsHelper()
     self.traffic_light_helper = TrafficLightHelper()
+    self.open_road_pace = OpenRoadPace()
+    self.sp_mpc = mpc
+    self.sp_params = Params()
+    self.sp_frame = -1
     self.openpilot_longitudinal = CP.openpilotLongitudinalControl
 
     self.output_v_target = 0.
@@ -106,10 +114,18 @@ class LongitudinalPlannerSP:
 
   def update(self, sm: messaging.SubMaster) -> None:
     self._update_curve_speed()
+    self.sp_frame += 1
+    if self.sp_frame % int(PARAMS_UPDATE_PERIOD / DT_MDL) == 0:
+      self.sp_mpc.closer_following = self.sp_params.get_bool("CloserFollowing")
 
     self.events_sp.clear()
     self.e2e_alerts_helper.update(sm, self.events_sp)
     self.traffic_light_helper.update(sm, self.events_sp, self.output_a_target)
+
+  def model_accel(self, sm: messaging.SubMaster, accel: float, curve_offset: float) -> float:
+    """The model's acceleration with the pace on a clear road and the closer stop at a red light"""
+    accel = self.open_road_pace.update(sm, accel, curve_offset, self.traffic_light_helper.color)
+    return self.traffic_light_helper.stretch_stop(accel)
 
   def red_light_candidates(self) -> list[tuple[float, bool]]:
     helper = self.traffic_light_helper
@@ -169,7 +185,7 @@ class LongitudinalPlannerSP:
     e2eAlerts.greenLightAlert = self.e2e_alerts_helper.green_light_alert
     e2eAlerts.leadDepartAlert = self.e2e_alerts_helper.lead_depart_alert
     e2eAlerts.trafficLightColor = self.traffic_light_helper.color
-    e2eAlerts.stopLineDistance = float(self.traffic_light_helper.distance)
+    e2eAlerts.stopLineDistance = float(self.traffic_light_helper.line_distance)
     e2eAlerts.redLightAlert = self.traffic_light_helper.alert
 
     pm.send('longitudinalPlanSP', plan_sp_send)

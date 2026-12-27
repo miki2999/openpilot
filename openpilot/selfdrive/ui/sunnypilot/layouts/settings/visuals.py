@@ -75,9 +75,17 @@ class VisualsLayout(Widget):
       ),
       "RedLightStop": (
         lambda: tr("Red Light Stop (Alpha)"),
-        tr("Brakes harder when the model is already slowing for a red light but would stop too far, using the distance the car reports. " +
-           "Needs Car Traffic Light and openpilot longitudinal control." +
-           "<br>It never speeds the car up, and pressing the gas cancels it. It does not catch every red light. " +
+        tr("Brakes for a red or yellow light the model is already slowing for, when it would stop too far or is braking too late, " +
+           "using the distance the car reports. Needs Car Traffic Light and openpilot longitudinal control." +
+           "<br>It never speeds the car up, and pressing the gas cancels it. It does not catch every light. " +
+           "It is the driver's responsibility to observe their environment and brake when needed."),
+        None,
+      ),
+      "RedLightStopCloser": (
+        lambda: tr("Stop Closer to the Line (Alpha)"),
+        tr("At a red light, the model often stops 1 to 2 m early. This brakes a little less at the very end, so the car stops closer to the line. " +
+           "Only when you are first at the light and the model is already stopping for that line." +
+           "<br>Needs Car Traffic Light and openpilot longitudinal control. " +
            "It is the driver's responsibility to observe their environment and brake when needed."),
         None,
       ),

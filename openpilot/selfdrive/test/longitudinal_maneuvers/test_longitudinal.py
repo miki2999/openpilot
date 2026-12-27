@@ -1,3 +1,5 @@
+from openpilot.cereal import log
+from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.common.parameterized import parameterized
 
@@ -272,5 +274,19 @@ class TestLongitudinalControl(OpenpilotTestCase):
   @parameterized.expand([m for p in LONGITUDINAL_PERSONALITY_MAP for m in create_adv_maneuvers({"personality": p})],
                         ids=lambda m: f"{m.title}_personality_{LONGITUDINAL_PERSONALITY_MAP[m.personality]}")
   def test_adv_maneuver(self, maneuver):
+    valid, _ = maneuver.evaluate()
+    assert valid
+
+
+class TestLongitudinalControlSP(OpenpilotTestCase):
+  """The same maneuvers with sunnypilot's closer following, road pace and light stops on"""
+  AGGRESSIVE = {"personality": log.LongitudinalPersonality.aggressive}
+
+  def setup_method(self):
+    for param in ("CloserFollowing", "OpenRoadPace", "CarTrafficLight", "RedLightStop", "RedLightStopCloser"):
+      Params().put_bool(param, True, block=True)
+
+  @parameterized.expand(create_maneuvers(AGGRESSIVE | {"force_decel": False}) + create_adv_maneuvers(AGGRESSIVE), ids=lambda m: m.title)
+  def test_maneuver(self, maneuver):
     valid, _ = maneuver.evaluate()
     assert valid

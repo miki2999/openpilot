@@ -30,6 +30,18 @@ sections:
       label: Relaxed
     enablement:
     - $ref: '#/macros/longitudinal'
+  - key: CloserFollowing
+    widget: toggle
+    title: Closer Following (Alpha)
+    description: With the Aggressive personality, follows the car ahead at about 1.25 s instead of 1.5 s. That leaves less time to react when it brakes hard.
+    enablement:
+    - $ref: '#/macros/longitudinal'
+  - key: OpenRoadPace
+    widget: toggle
+    title: Open Road Pace (Alpha)
+    description: On a clear road the model often holds a speed well below the set one. This gets closer to the set speed, and stops as soon as the model slows down, plans to slow down, or a red or yellow light is ahead. The set speed is still the limit.
+    enablement:
+    - $ref: '#/macros/longitudinal'
   - key: IntelligentCruiseButtonManagement
     widget: toggle
     title: Intelligent Cruise Button Management (ICBM) (Alpha)

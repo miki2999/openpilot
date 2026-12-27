@@ -297,9 +297,9 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
   EventNameSP.redLightAhead: {
     ET.WARNING: Alert(
       "Red Light Ahead",
-      "Be Ready to Brake",
-      AlertStatus.userPrompt, AlertSize.mid,
-      Priority.MID, VisualAlert.none, AudibleAlert.warningSoft, 2.),
+      "",
+      AlertStatus.normal, AlertSize.small,
+      Priority.MID, VisualAlert.none, AudibleAlertSP.promptSingleLow, 3.),
   },
 
   EventNameSP.laneChangeRoadEdge: {

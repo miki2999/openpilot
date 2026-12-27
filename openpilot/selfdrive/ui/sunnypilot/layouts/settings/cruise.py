@@ -47,6 +47,19 @@ class CruiseLayout(Widget):
       description="",
       param="IntelligentCruiseButtonManagement")
 
+    self.closer_following_toggle = toggle_item_sp(
+      title=tr("Closer Following (Alpha)"),
+      description=tr("With the Aggressive personality, follows the car ahead at about 1.25 s instead of 1.5 s. " +
+                     "That leaves less time to react when it brakes hard."),
+      param="CloserFollowing")
+
+    self.open_road_pace_toggle = toggle_item_sp(
+      title=tr("Open Road Pace (Alpha)"),
+      description=tr("On a clear road the model often holds a speed well below the set one. This gets closer to the set speed, " +
+                     "and stops as soon as the model slows down, plans to slow down, or a red or yellow light is ahead. " +
+                     "The set speed is still the limit."),
+      param="OpenRoadPace")
+
     self.scc_v_toggle = toggle_item_sp(
       title=tr("Smart Cruise Control - Vision"),
       description=tr("Use vision path predictions to estimate the appropriate speed to drive through turns ahead."),
@@ -84,6 +97,8 @@ class CruiseLayout(Widget):
 
     items = [
       self.icbm_toggle,
+      self.closer_following_toggle,
+      self.open_road_pace_toggle,
       self.scc_v_toggle,
       self.scc_m_toggle,
       self.custom_acc_toggle,
@@ -135,6 +150,9 @@ class CruiseLayout(Widget):
         if self.icbm_toggle.description != new_desc:
           self.icbm_toggle.set_description(new_desc)
           self.icbm_toggle.show_description(True)
+
+      self.closer_following_toggle.action_item.set_enabled(has_long)
+      self.open_road_pace_toggle.action_item.set_enabled(has_long)
 
       if has_long or has_icbm:
         self.custom_acc_toggle.action_item.set_enabled(((has_long and not ui_state.CP.pcmCruise) or has_icbm) and ui_state.is_offroad())

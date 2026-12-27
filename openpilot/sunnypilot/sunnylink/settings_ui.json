@@ -716,6 +716,32 @@
               ]
             },
             {
+              "key": "CloserFollowing",
+              "widget": "toggle",
+              "title": "Closer Following (Alpha)",
+              "description": "With the Aggressive personality, follows the car ahead at about 1.25 s instead of 1.5 s. That leaves less time to react when it brakes hard.",
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ]
+            },
+            {
+              "key": "OpenRoadPace",
+              "widget": "toggle",
+              "title": "Open Road Pace (Alpha)",
+              "description": "On a clear road the model often holds a speed well below the set one. This gets closer to the set speed, and stops as soon as the model slows down, plans to slow down, or a red or yellow light is ahead. The set speed is still the limit.",
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ]
+            },
+            {
               "key": "IntelligentCruiseButtonManagement",
               "widget": "toggle",
               "title": "Intelligent Cruise Button Management (ICBM) (Alpha)",
@@ -1630,7 +1656,13 @@
               "key": "RedLightStop",
               "widget": "toggle",
               "title": "Red Light Stop (Alpha)",
-              "description": "Brakes harder when the model is already slowing for a red light but would stop too far, using the distance the car reports. Needs Car Traffic Light and openpilot longitudinal control. It never speeds the car up, and pressing the gas cancels it. It does not catch every red light. It is the driver's responsibility to observe their environment and brake when needed."
+              "description": "Brakes for a red or yellow light the model is already slowing for, when it would stop too far or is braking too late, using the distance the car reports. Needs Car Traffic Light and openpilot longitudinal control. It never speeds the car up, and pressing the gas cancels it. It does not catch every light. It is the driver's responsibility to observe their environment and brake when needed."
+            },
+            {
+              "key": "RedLightStopCloser",
+              "widget": "toggle",
+              "title": "Stop Closer to the Line (Alpha)",
+              "description": "At a red light, the model often stops 1 to 2 m early. This brakes a little less at the very end, so the car stops closer to the line. Only when you are first at the light and the model is already stopping for that line. Needs Car Traffic Light and openpilot longitudinal control. It is the driver's responsibility to observe their environment and brake when needed."
             },
             {
               "key": "LeadDepartAlert",

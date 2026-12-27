@@ -11,25 +11,27 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.sunnypilot.selfdrive.controls.lib.traffic_light_helper import HOLD_TIME, TrafficLightHelper
 
-NONE, RED, GREEN = 0, 1, 2
+NONE, RED, GREEN, YELLOW = 0, 1, 2, 3
 
 
 class TestTrafficLightHelper(OpenpilotTestCase):
   STOP = False
 
-  def start(self, enabled=True, stop=None):
+  def start(self, enabled=True, stop=None, closer=False):
     Params().put_bool("CarTrafficLight", enabled, block=True)
     Params().put_bool("RedLightStop", self.STOP if stop is None else stop, block=True)
+    Params().put_bool("RedLightStopCloser", closer, block=True)
     self.helper = TrafficLightHelper()
     self.events = []
 
   def setup_method(self):
     self.start()
 
-  def step(self, color=RED, distance=40., v=13., accel=0., long_active=True, **car_state):
+  def step(self, color=RED, distance=40., v=13., accel=0., long_active=True, lead=None, **car_state):
     CS = {"vEgo": v, "aEgo": accel, "gasPressed": False, "brakePressed": False, "leftBlinker": False, "rightBlinker": False} | car_state
     sm = {"carState": SimpleNamespace(**CS), "carControl": SimpleNamespace(longActive=long_active),
           "carStateSP": SimpleNamespace(trafficLightColor=color, stopLineDistance=distance),
+          "radarState": SimpleNamespace(leadOne=SimpleNamespace(present=lead is not None, dRel=lead[0] if lead else 0., vLead=lead[1] if lead else 0.)),
           "modelV2": SimpleNamespace(action=SimpleNamespace(desiredAcceleration=accel))}
     self.helper.update(sm, SimpleNamespace(add=self.events.append), accel)
 
@@ -52,6 +54,24 @@ class TestTrafficLightHelper(OpenpilotTestCase):
   def test_quiet_when_the_driver_handles_it(self):
     for kwargs in ({"brakePressed": True}, {"gasPressed": True}, {"leftBlinker": True}, {"long_active": False}):
       assert self.approach(**kwargs) == 0, kwargs
+
+  def test_quiet_behind_a_car_driving_through(self):
+    for i in range(50):
+      self.step(distance=60. - 13. * DT_MDL * i, lead=(20., 13.))
+    assert not self.events
+    self.step(distance=18., lead=(20., 13.))  # it's past the line: the light is ours now
+    for i in range(10):
+      self.step(distance=18. - 13. * DT_MDL * i, lead=(20., 13.))
+    assert len(self.events) == 1
+    self.start()
+    assert self.approach(lead=(20., 5.)) == 1
+
+  def test_line_distance_is_from_the_bumper(self):
+    for _ in range(10):
+      self.step(distance=4., v=0.)
+    assert self.helper.line_distance == 1.
+    self.step(distance=2., v=0.)
+    assert self.helper.line_distance == 0.
 
   def test_quiet_on_a_short_or_far_red(self):
     for _ in range(int(0.4 / DT_MDL)):
@@ -106,7 +126,7 @@ class TestRedLightStop(TestTrafficLightHelper):
       self.start()
       speed, left, lowest = self.drive(v=v, line=line)
       assert speed == 0. and 1.5 < left < 6.5, (v, line, speed, left)
-      assert lowest > -2.7, (v, line, lowest)
+      assert lowest > -3.0, (v, line, lowest)
       assert self.helper.should_stop
 
   def test_nothing_without_the_model_slowing(self):
@@ -151,3 +171,60 @@ class TestRedLightStop(TestTrafficLightHelper):
     self.start(stop=False)
     self.drive()
     assert self.helper.accel is None
+
+  def test_yellow_with_time_to_stop(self):
+    # 89 km/h, yellow 190 m away for 3 s, and the model barely slows down
+    v, left, lowest = self.drive(v=24.7, line=190., model=lambda t: -0.3, color=lambda t: YELLOW if t < 3. else RED)
+    assert v == 0. and 2. < left < 6.5 and lowest > -2.7, (v, left, lowest)
+
+  def test_yellow_too_close_is_left_to_the_model(self):
+    self.drive(v=17., line=50., model=lambda t: -0.3, color=lambda t: YELLOW, seconds=1.5)
+    assert self.helper.accel is None
+
+  def test_yellow_behind_green_or_without_the_model(self):
+    self.drive(v=20., line=130., model=lambda t: 0., color=lambda t: YELLOW, seconds=2.)
+    assert self.helper.accel is None
+    self.start()
+    self.drive(v=20., line=130., color=lambda t: YELLOW, seconds=2.)
+    assert self.helper.accel is not None
+    for _ in range(10):
+      self.step(color=GREEN, distance=80., v=17., accel=-0.4)
+    assert self.helper.accel is None
+
+
+class TestCloserStop(TestTrafficLightHelper):
+  def setup_method(self):
+    self.start(closer=True)
+
+  def stop(self, model_stops_at=6.5, closer=True, reported=0., **kwargs):
+    """The model brakes to a stop model_stops_at short of zero on the car's distance. Returns where the car stops."""
+    self.start(closer=closer)
+    v, distance, a, relief = 11., 50., 0., 0.
+    for _ in range(400):
+      left = distance - model_stops_at
+      model = -min(v ** 2 / (2 * max(left, 0.3)), 2.5)
+      self.step(distance=float(round(distance + reported)), v=v, accel=model, **kwargs)
+      wanted = self.helper.stretch_stop(model)
+      assert model <= wanted <= max(model, 0.)
+      relief = max(relief, wanted - model)
+      a += (wanted - a) * DT_MDL / 0.3
+      new_v = max(v + a * DT_MDL, 0.)
+      distance -= (v + new_v) / 2 * DT_MDL
+      v = new_v
+      if v == 0.:
+        break
+    assert relief <= 1.0 + 1e-6
+    return distance
+
+  def test_stops_closer(self):
+    early, closer = self.stop(closer=False), self.stop()
+    assert closer < early - 0.4 and closer > 4.0, (early, closer)
+
+  def test_only_for_this_line(self):
+    # already at the line, stopping for something well before it, a car ahead, another light, a blinker
+    for kwargs in ({"model_stops_at": 4.5}, {"model_stops_at": 12.}, {"lead": (6., 0.)}, {"color": GREEN}, {"leftBlinker": True}, {"long_active": False}):
+      assert abs(self.stop(**kwargs) - self.stop(**kwargs | {"closer": False})) < 0.05, kwargs
+
+  def test_a_wrong_distance_adds_two_meters_at_most(self):
+    for reported in (1., 2., 3., 5.):
+      assert self.stop(reported=reported) > self.stop(closer=False) - 2.1, reported

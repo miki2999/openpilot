@@ -1,4 +1,5 @@
 import itertools
+from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.common.parameterized import parameterized_class
 
@@ -45,3 +46,23 @@ class TestFollowingDistance(OpenpilotTestCase):
     abs_err_margin = 0.5 if v_lead > 0.0 else 1.15
     self.assertAlmostEqual(simulation_steady_state, correct_steady_state,
                            delta=0.2 * correct_steady_state + abs_err_margin)
+
+
+class TestCloserFollowing(OpenpilotTestCase):
+  def test_closer_only_with_aggressive(self):
+    speed, aggressive, standard = 25., log.LongitudinalPersonality.aggressive, log.LongitudinalPersonality.standard
+    before = [run_following_distance_simulation(speed, personality=p) for p in (aggressive, standard)]
+    Params().put_bool("CloserFollowing", True, block=True)
+    after = [run_following_distance_simulation(speed, personality=p) for p in (aggressive, standard)]
+    self.assertAlmostEqual(before[0] - after[0], 0.25 * speed, delta=1.5)
+    self.assertAlmostEqual(before[1], after[1], delta=0.1)
+
+  def test_lead_brakes_hard(self):
+    Params().put_bool("CloserFollowing", True, block=True)
+    for speed in (10., 20., 30.):
+      for brake in (3., 5.):
+        man = Maneuver('', duration=20., initial_speed=speed, lead_relevancy=True, initial_distance_lead=speed + 6.,
+                       speed_lead_values=[speed, speed, 0.], breakpoints=[0., 4., 4. + speed / brake], personality=log.LongitudinalPersonality.aggressive)
+        valid, output = man.evaluate()
+        assert valid, (speed, brake)
+        assert min(output[:, 2] - output[:, 1]) > 1.5, (speed, brake, min(output[:, 2] - output[:, 1]))

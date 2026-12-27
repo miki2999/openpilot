@@ -12,7 +12,7 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 
-NONE, RED = 0, 1
+NONE, RED, YELLOW = 0, 1, 3
 
 SWITCH_TIME = 0.3  # s, a new color has to last this long
 HOLD_TIME = 1.0  # s, the car drops the light for a moment now and then
@@ -23,20 +23,34 @@ OVERSHOOT = 3.0  # m past the line at the current braking
 MIN_DECEL_NEEDED = 1.2  # m/s^2, below this there is plenty of time to brake later
 ALERT_TIME = 0.2  # s
 JUMP = 10.0  # m, a bigger change than this is another line
+LINE_OFFSET = 3.0  # m the car reports beyond the distance from the front bumper to the line, measured on video of three stops
+LEAD_KEEPS_GOING = 2.0  # m/s, a car ahead before the line that isn't this much slower is driving through, so the light isn't ours
 
-# Red light stop. Our own stops as the first car at the line read 4 to 5 m.
-STOP_DISTANCE = 4.0  # m
+# Red light stop. Our own stops as the first car at the line read 4 to 5 m, so 1 to 2 m from the bumper.
+STOP_DISTANCE = 4.5  # m
 STOP_RED_TIME = 1.0  # s of red before braking
 START_DECEL = 1.0  # m/s^2, leave the approach to the model until this much is needed
 MAX_DECEL = 2.5  # m/s^2, a red that needs more is only warned about
+HOLD_MAX_DECEL = 3.0  # m/s^2, a stop that already started may need a bit more on the way
+YELLOW_TIME = 0.3  # s of yellow before braking
+YELLOW_MAX_DECEL = 2.0  # m/s^2, a yellow that needs more is driven through, or left to the model
+YELLOW_MAX_DISTANCE = 200.0  # m
 MODEL_SLOWS = -0.2  # m/s^2, the model has to be slowing down too, so another lane's light doesn't brake the car
 BRAKE_JERK = 2.0  # m/s^3
+
+# Closer stop: the model tends to stop 1 to 2 m early
+CLOSER_SPEED = 5.0  # m/s, only for the end of the stop
+CLOSER_MODEL_DECEL = 0.3  # m/s^2, the model has to be stopping
+CLOSER_SHORT = (0.5, 3.5)  # m the model stops short of our stop: otherwise it's stopping for something else
+CLOSER_EXTRA = 2.0  # m, never further than this past where the model would stop
+CLOSER_RELIEF = 1.0  # m/s^2, never brake this much less than the model wants
 
 
 class TrafficLightHelper:
   """Shows the traffic light the car reports (CarStateSP) and warns when openpilot isn't braking enough to stop at the line.
   With RedLightStop it also brakes harder when the model is already slowing for a red light but would stop too far. It never
-  speeds the car up: the reported light can belong to another lane."""
+  speeds the car up: the reported light can belong to another lane.
+  With RedLightStopCloser the very end of the model's stop is stretched, so the car stops at the line and not well before it."""
 
   def __init__(self):
     self._params = Params()
@@ -47,6 +61,7 @@ class TrafficLightHelper:
   def _read_params(self) -> None:
     self.enabled = self._params.get_bool("CarTrafficLight")
     self.stop_enabled = self.enabled and self._params.get_bool("RedLightStop")
+    self.closer_enabled = self.enabled and self._params.get_bool("RedLightStopCloser")
 
   def reset(self) -> None:
     self.color = NONE
@@ -56,11 +71,22 @@ class TrafficLightHelper:
     self._new_color_time = 0.0
     self._lost_time = 0.0
     self._red_time = 0.0
+    self._stop_time = 0.0  # red or yellow
     self._overshoot_time = 0.0
     self._alerted = False
     self._last_distance = -1.0
     self._reset_stop()
     self._stop_cancelled = False
+    self._reset_closer()
+
+  def _reset_closer(self) -> None:
+    self._closer_left = 0.0
+    self._closer_floor: float | None = None
+
+  @property
+  def line_distance(self) -> float:
+    """From the front bumper to the line"""
+    return max(self.distance - LINE_OFFSET, 0.0)
 
   def _reset_stop(self) -> None:
     self.stopping = False
@@ -80,6 +106,7 @@ class TrafficLightHelper:
       if distance != self._last_distance:
         if abs(distance - self.distance) > JUMP:
           self._red_time = 0.0
+          self._stop_time = 0.0
         self.distance = distance
         self._last_distance = distance
       if color == self.color:
@@ -91,8 +118,10 @@ class TrafficLightHelper:
       self._new_color = color
 
     self._red_time = self._red_time + DT_MDL if self.color == RED else 0.0
+    self._stop_time = self._stop_time + DT_MDL if self.color in (RED, YELLOW) else 0.0
     if self.color != RED:
       self._alerted = False
+    if self.color not in (RED, YELLOW):
       self._stop_cancelled = False
 
   def _update_alert(self, v_ego: float, decel: float, allowed: bool) -> None:
@@ -106,22 +135,48 @@ class TrafficLightHelper:
 
   def _update_stop(self, v_ego: float, model_accel: float, plan_accel: float, engaged: bool, cancel: bool) -> None:
     self._stop_cancelled |= cancel
-    if not self.stop_enabled or not engaged or self._stop_cancelled or self.color != RED:
+    if not self.stop_enabled or not engaged or self._stop_cancelled or self.color not in (RED, YELLOW):
       self._reset_stop()
       return
 
     decel = v_ego ** 2 / (2 * max(self.distance - STOP_DISTANCE, 0.5))
     if not self.stopping:
-      self.stopping = self._red_time > STOP_RED_TIME and self._lost_time == 0.0 and self.distance < MAX_DISTANCE and \
-                      v_ego > MIN_SPEED and model_accel < MODEL_SLOWS and START_DECEL < decel <= MAX_DECEL
+      if self.color == RED:
+        ready = self._stop_time > STOP_RED_TIME and self.distance < MAX_DISTANCE and decel <= MAX_DECEL
+      else:  # there's still time for a gentle stop
+        ready = self._stop_time > YELLOW_TIME and self.distance < YELLOW_MAX_DISTANCE and decel <= YELLOW_MAX_DECEL
+      self.stopping = ready and self._lost_time == 0.0 and v_ego > MIN_SPEED and model_accel < MODEL_SLOWS and decel > START_DECEL
       if not self.stopping:
         return
       self.accel = min(plan_accel, 0.0)  # from what the car is doing now
 
     assert self.accel is not None
-    target = -min(decel, MAX_DECEL) if v_ego > 0.5 else -0.5
+    target = -min(decel, HOLD_MAX_DECEL) if v_ego > 0.5 else -0.5
     self.accel = float(np.clip(target, self.accel - BRAKE_JERK * DT_MDL, self.accel + BRAKE_JERK * DT_MDL))
     self.should_stop = v_ego < 0.3
+
+  def _update_closer(self, v_ego: float, model_accel: float, allowed: bool) -> None:
+    left = self.distance - STOP_DISTANCE
+    if not self.closer_enabled or not allowed or self.color != RED or self._red_time < STOP_RED_TIME or self._lost_time > 0.0 or \
+       self._stop_cancelled or left <= 0.0 or v_ego < 0.3:
+      self._reset_closer()
+      return
+
+    if self._closer_floor is None:
+      if v_ego > CLOSER_SPEED or model_accel > -CLOSER_MODEL_DECEL:
+        return
+      model_stop = v_ego ** 2 / (2 * -model_accel)
+      if not CLOSER_SHORT[0] < left - model_stop < CLOSER_SHORT[1]:
+        return
+      self._closer_left = model_stop + CLOSER_EXTRA
+    else:
+      self._closer_left -= v_ego * DT_MDL
+    self._closer_left = min(self._closer_left, left)
+    self._closer_floor = -v_ego ** 2 / (2 * max(self._closer_left, 0.1))
+
+  def stretch_stop(self, accel: float) -> float:
+    """The model's acceleration, braking less for the last meters to the line"""
+    return accel if self._closer_floor is None else max(accel, min(self._closer_floor, accel + CLOSER_RELIEF))
 
   def update(self, sm: messaging.SubMaster, events_sp: EventsSP, plan_accel: float = 0.0) -> None:
     self.frame += 1
@@ -138,10 +193,16 @@ class TrafficLightHelper:
     blinker = CS.leftBlinker or CS.rightBlinker
     self._update_stop(CS.vEgo, model_accel, plan_accel, sm['carControl'].longActive, CS.gasPressed or (blinker and not self.stopping))
 
+    lead = sm['radarState'].leadOne
+    lead_before_line = lead.present and lead.dRel < self.distance
+    clear = not lead.present or lead.dRel > self.distance + JUMP
+    self._update_closer(CS.vEgo, model_accel, sm['carControl'].longActive and clear and not (CS.gasPressed or CS.brakePressed or blinker))
+
     # whichever is braking harder: the car now, what the model asks for, or the stop
     decel = -min(CS.aEgo, model_accel, self.accel or 0.0)
     # with a blinker on the light is likely for another lane
-    allowed = sm['carControl'].longActive and not (CS.gasPressed or CS.brakePressed or blinker)
+    allowed = sm['carControl'].longActive and not (CS.gasPressed or CS.brakePressed or blinker) and \
+              not (lead_before_line and lead.vLead > CS.vEgo - LEAD_KEEPS_GOING)
     self._update_alert(CS.vEgo, decel, allowed)
     if self.alert:
       events_sp.add(custom.OnroadEventSP.EventName.redLightAhead)
