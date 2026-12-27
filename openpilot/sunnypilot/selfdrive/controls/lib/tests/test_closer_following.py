@@ -19,8 +19,8 @@ class TestCloserFollowing(OpenpilotTestCase):
     Params().put_bool("CloserFollowing", enabled, block=True)
     self.closer = CloserFollowing()
 
-  def drive(self, seconds=0.05, v=20., accel=0., present=True, crash=False):
-    sm = {"carState": SimpleNamespace(vEgo=v), "radarState": SimpleNamespace(leadOne=SimpleNamespace(present=present, aLeadK=accel))}
+  def drive(self, seconds=0.05, v=20., accel=0., present=True, crash=False, gap=50.):
+    sm = {"carState": SimpleNamespace(vEgo=v), "radarState": SimpleNamespace(leadOne=SimpleNamespace(present=present, aLeadK=accel, dRel=gap))}
     for _ in range(round(seconds * 20)):
       scale = self.closer.update(sm, crash)
     return scale
@@ -42,6 +42,11 @@ class TestCloserFollowing(OpenpilotTestCase):
   def test_gentle_or_missing_lead_changes_nothing(self):
     assert self.drive(accel=-1.5) == 1.
     assert self.drive(accel=-4., present=False) == 1.
+
+  def test_cut_in(self):
+    assert self.drive(gap=26.) == 1.  # following at the closer gap
+    assert self.drive(gap=15.) == 0.
+    assert self.drive(gap=15., present=False, seconds=6.) == 1.
 
   def test_off_by_param(self):
     self.start(False)

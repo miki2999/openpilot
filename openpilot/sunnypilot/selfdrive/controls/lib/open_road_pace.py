@@ -11,6 +11,7 @@ from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD
+from openpilot.sunnypilot.selfdrive.controls.lib.closer_following import short_gap
 
 RED, YELLOW = 1, 3
 
@@ -40,7 +41,8 @@ class OpenRoadPace:
     if not len(model.position.x):
       return 0.0
     self.plan_filter.update(model.position.x[-1] / model.position.t[-1] - CS.vEgo)
-    if CS.vEgo < MIN_SPEED or curve_offset != 0.0 or light in (RED, YELLOW) or model.action.shouldStop or CS.leftBlinker or CS.rightBlinker:
+    if CS.vEgo < MIN_SPEED or curve_offset != 0.0 or light in (RED, YELLOW) or model.action.shouldStop or CS.leftBlinker or CS.rightBlinker or \
+       short_gap(CS.vEgo, sm['radarState'].leadOne):
       return 0.0
     return float(np.interp(model_accel, MODEL_GATE, [0.0, 1.0]) * np.interp(self.plan_filter.x, PLAN_GATE, [0.0, 1.0]))
 

@@ -19,19 +19,22 @@ class TestOpenRoadPace(OpenpilotTestCase):
     Params().put_bool("OpenRoadPace", True, block=True)
     self.pace = OpenRoadPace()
 
-  def run_pace(self, model=-0.08, accel=None, v=20., plan=0.2, curve=0., light=0, stop=False, seconds=4., **blinkers):
+  def run_pace(self, model=-0.08, accel=None, v=20., plan=0.2, curve=0., light=0, stop=False, seconds=4., lead=None, **blinkers):
     CS = SimpleNamespace(vEgo=v, **({"leftBlinker": False, "rightBlinker": False} | blinkers))
     position = SimpleNamespace(x=[0., (v + plan) * 10], t=[0., 10.])
-    sm = {"carState": CS, "modelV2": SimpleNamespace(position=position, action=SimpleNamespace(desiredAcceleration=model, shouldStop=stop))}
+    lead_one = SimpleNamespace(present=lead is not None, dRel=lead or 0.)
+    sm = {"carState": CS, "radarState": SimpleNamespace(leadOne=lead_one),
+          "modelV2": SimpleNamespace(position=position, action=SimpleNamespace(desiredAcceleration=model, shouldStop=stop))}
     for _ in range(int(seconds * 20)):
       out = self.pace.update(sm, model if accel is None else accel, curve, light)
     return out
 
   def test_lifts_a_held_speed(self):
     assert 0.4 < self.run_pace() <= PACE_ACCEL
+    assert 0.4 < self.run_pace(lead=30.) <= PACE_ACCEL
 
   def test_leaves_everything_else_alone(self):
-    for kwargs in ({"model": -0.5}, {"plan": -1.5}, {"curve": -0.1}, {"light": 1}, {"light": 3}, {"stop": True}, {"v": 5.},
+    for kwargs in ({"model": -0.5}, {"plan": -1.5}, {"curve": -0.1}, {"light": 1}, {"light": 3}, {"stop": True}, {"v": 5.}, {"lead": 12.},
                    {"leftBlinker": True}, {"rightBlinker": True}):
       self.start()
       model = kwargs.get("model", -0.08)

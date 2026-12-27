@@ -14,6 +14,11 @@ RESTORE_MIN_SPEED = 11.0  # m/s
 RESTORE_LEAD_ACCEL = -2.0  # m/s^2
 RESTORE_HOLD_TIME = 3.0  # s
 RESTORE_FADE_TIME = 2.0  # s to get closer again, only while driving at speed
+SHORT_GAP = (3.0, 0.9)  # m + s, closer than this a car has just cut in, or the one ahead slowed down
+
+
+def short_gap(v_ego: float, lead) -> bool:
+  return bool(lead.present and lead.dRel < SHORT_GAP[0] + SHORT_GAP[1] * v_ego)
 
 
 class CloserFollowing:
@@ -32,7 +37,7 @@ class CloserFollowing:
       self.enabled = self._params.get_bool("CloserFollowing")
 
     v_ego, lead = sm['carState'].vEgo, sm['radarState'].leadOne
-    if crash or (lead.present and lead.aLeadK < RESTORE_LEAD_ACCEL and v_ego > RESTORE_MIN_SPEED):
+    if crash or short_gap(v_ego, lead) or (lead.present and lead.aLeadK < RESTORE_LEAD_ACCEL and v_ego > RESTORE_MIN_SPEED):
       self.hold = RESTORE_HOLD_TIME
       self.scale = 0.0
     elif self.hold > 0.0:
