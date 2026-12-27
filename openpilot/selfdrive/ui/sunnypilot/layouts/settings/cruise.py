@@ -53,6 +53,14 @@ class CruiseLayout(Widget):
                      "That leaves less time to react. The normal gap comes back while the car ahead brakes hard."),
       param="CloserFollowing")
 
+    self.set_speed_memory_toggle = toggle_item_sp(
+      title=tr("Set Speed Memory (Alpha)"),
+      description=tr("After stopping and engaging again, Tesla sets the cruise speed to 15 km/h. This goes back to the speed that was set " +
+                     "before the stop, if you engage within 4 minutes on the same road and the speed limit is not lower. " +
+                     "The car's own screen keeps showing its lower speed, so look at MAX on the comma. " +
+                     "Scrolling down lowers it, scrolling up only counts above it, and the brake cancels as always."),
+      param="SetSpeedMemory")
+
     self.open_road_pace_toggle = toggle_item_sp(
       title=tr("Open Road Pace (Alpha)"),
       description=tr("On a clear road the model often holds a speed well below the set one. This gets closer to the set speed, " +
@@ -97,6 +105,7 @@ class CruiseLayout(Widget):
 
     items = [
       self.icbm_toggle,
+      self.set_speed_memory_toggle,
       self.closer_following_toggle,
       self.open_road_pace_toggle,
       self.scc_v_toggle,
@@ -151,6 +160,8 @@ class CruiseLayout(Widget):
           self.icbm_toggle.set_description(new_desc)
           self.icbm_toggle.show_description(True)
 
+      self.set_speed_memory_toggle.action_item.set_enabled(has_long)
+      self.set_speed_memory_toggle.set_visible(ui_state.CP.brand == "tesla")
       self.closer_following_toggle.action_item.set_enabled(has_long)
       self.open_road_pace_toggle.action_item.set_enabled(has_long)
 

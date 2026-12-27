@@ -370,6 +370,7 @@ struct OnroadEventSP @0xda96579883444c35 {
     navTurnSignal @29;
     navTurnLane @30;
     navExit @31;
+    setSpeedBack @32;
   }
 }
 
@@ -465,6 +466,13 @@ struct CarStateSP @0xb86e6369214c01c8 {
   speedLimit @0 :Float32;
   trafficLightColor @1 :UInt8;  # 0 none, 1 red, 2 green, 3 yellow
   stopLineDistance @2 :Float32;  # m
+  setSpeedMemory @3 :Float32;  # km/h, the remembered set speed while it's used, else 0
+
+  # what the car's own computer asks for, also while openpilot drives. Only logged.
+  stockSetSpeed @4 :Float32;  # m/s
+  stockAccelMin @5 :Float32;  # m/s^2
+  stockAccelMax @6 :Float32;  # m/s^2
+  stockAccState @7 :UInt8;
 }
 
 struct LiveMapDataSP @0xf416ec09499d9d19 {

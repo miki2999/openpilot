@@ -52,6 +52,8 @@ class LongitudinalPlannerSP:
     self.closer_following = CloserFollowing()
     self.openpilot_longitudinal = CP.openpilotLongitudinalControl
 
+    self.set_speed_memory_prev = 0.
+
     self.output_v_target = 0.
     self.output_a_target = 0.
     self.stop_hold = StopHold()
@@ -116,6 +118,11 @@ class LongitudinalPlannerSP:
     self.events_sp.clear()
     self.e2e_alerts_helper.update(sm, self.events_sp)
     self.traffic_light_helper.update(sm, self.events_sp, self.output_a_target)
+
+    set_speed_memory = sm['carStateSP'].setSpeedMemory
+    if set_speed_memory > 0. and self.set_speed_memory_prev == 0.:
+      self.events_sp.add(custom.OnroadEventSP.EventName.setSpeedBack)
+    self.set_speed_memory_prev = set_speed_memory
 
   def model_accel(self, sm: messaging.SubMaster, accel: float, curve_offset: float) -> float:
     """The model's acceleration with the pace on a clear road and the closer stop at a red light"""

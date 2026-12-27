@@ -24,6 +24,7 @@ from openpilot.selfdrive.car.helpers import convert_to_capnp
 
 from openpilot.sunnypilot.mads.helpers import set_alternative_experience, set_car_specific_params
 from openpilot.sunnypilot.selfdrive.car import interfaces as sunnypilot_interfaces
+from openpilot.sunnypilot.selfdrive.car.set_speed_memory import SetSpeedMemory
 
 REPLAY = "REPLAY" in os.environ
 
@@ -177,6 +178,7 @@ class Car:
     self.params.put("CarParamsSPPersistent", cp_sp_bytes)
 
     self.v_cruise_helper = VCruiseHelper(self.CP, self.CP_SP)
+    self.set_speed_memory = SetSpeedMemory(self.CP)
 
     self.is_metric = self.params.get_bool("IsMetric")
     self.initial_cruise_speed = self.params.get("InitialCruiseSpeedKph", return_default=True)
@@ -217,6 +219,13 @@ class Car:
     # TODO: mirror the carState.cruiseState struct?
     CS.vCruise = float(self.v_cruise_helper.v_cruise_kph)
     CS.vCruiseCluster = float(self.v_cruise_helper.v_cruise_cluster_kph)
+
+    # sunnypilot: the speed set before the stop, instead of the car's 15 km/h
+    v_cruise = self.set_speed_memory.update(CS, CS_SP.speedLimit, CS.vCruiseCluster)
+    if self.set_speed_memory.active:
+      CS.vCruise = float(v_cruise * CS.vCruise / CS.vCruiseCluster)  # keeps the car's speedometer correction
+      CS.vCruiseCluster = float(v_cruise)
+      CS_SP.setSpeedMemory = float(v_cruise)
 
     return CS, CS_SP, RD
 
