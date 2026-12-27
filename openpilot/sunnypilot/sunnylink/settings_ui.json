@@ -1941,7 +1941,7 @@
               "key": "NavigationEnabled",
               "widget": "toggle",
               "title": "Navigation (Alpha)",
-              "description": "Turn-by-turn navigation with a route map. Set a destination from your phone at http://<device IP>:8082, with both on your phone's hotspot or your home Wi-Fi. The page asks for the PIN shown on the comma 3X in Settings, Navigation. Don't use it on public Wi-Fi. It is served only over Wi-Fi, never over the comma's cellular data.",
+              "description": "Turn-by-turn navigation with a route map. Set a destination from your phone at http://<device IP>:8082, with both on your phone's hotspot or your home Wi-Fi. The page has no password, and anyone on the same Wi-Fi can open it, see your saved places and change your destination, so don't use it on public Wi-Fi. It is served only over Wi-Fi, never over the comma's cellular data.",
               "visibility": [
                 {
                   "type": "not",

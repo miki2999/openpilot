@@ -24,9 +24,11 @@ from openpilot.cereal.services import SERVICE_LIST
 from openpilot.common.parameterized import parameterized
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.sunnypilot.navd.navweb import (GPS_PROCESSES, LINK_FAILED, MAPBOX_ERRORS, MAPBOX_FAILED, MAX_BODY, MAX_CONNECTIONS, MAX_HEADERS,
-                                              MAX_REDIRECTS, OFFLINE, PAGE, PORT, SERVICES, SIOCGIFADDR, WIFI_INTERFACE, GpsDetails, LinkError, NavWeb,
-                                              Place, Server, geocode, main, make_handler, place_from_text, read_link, resolve_link, search_text)
+from openpilot.sunnypilot.navd.navweb import (
+  GPS_PROCESSES, LINK_FAILED, MAPBOX_ERRORS, MAPBOX_FAILED, MAX_BODY, MAX_CONNECTIONS, MAX_HEADERS, MAX_REDIRECTS, OFFLINE, PHOTON_URL,
+  PAGE, PORT, SERVICES, SIOCGIFADDR, WIFI_INTERFACE, GpsDetails, LinkError, NavWeb, NO_TOKEN, ERRORS_HE, Place, Server, geocode, main,
+  make_handler, place_from_text, read_link, resolve_link, search_text,
+)
 
 COSTCO = 'Costco Wholesale, 1600 El Camino Real, South San Francisco, CA 94080'
 COSTCO_ADDRESS = '1600 El Camino Real, South San Francisco, CA 94080'
@@ -38,13 +40,9 @@ CONSENT_LINK = 'https://consent.google.com/ml?continue=https://www.google.com/ma
 APPLE_PLACE_LINK = 'https://maps.apple.com/place?address=1600+El+Camino+Real,+South+San+Francisco,+CA&coordinate=37.6559,-122.4077&name=Costco'
 
 
-PIN = '123456'
-
-
 class FakeParams(dict):
   def __init__(self, *args, **kwargs):
     super().__init__(*args, **kwargs)
-    self.setdefault('NavWebPin', PIN)
     self.blocked: dict[str, bool] = {}  # key: whether its last write waited until it was saved
 
   def get(self, key, *args, **kwargs):
@@ -81,6 +79,10 @@ def mapbox(*places):
   return response
 
 
+def photon_feature(name, longitude, latitude, **properties):
+  return {'geometry': {'coordinates': [longitude, latitude]}, 'properties': {'name': name, 'city': 'תל אביב', **properties}}
+
+
 def mapbox_failure(status):
   response = requests.Response()
   response.status_code = status
@@ -107,7 +109,7 @@ def serving(navweb, **attributes):
 
 def request(port, method, path, body=None, content_type='application/json', headers=None):
   connection = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
-  connection.request(method, path, body=body, headers={'X-Pin': PIN, **({'Content-Type': content_type} if body is not None else {}), **(headers or {})})
+  connection.request(method, path, body=body, headers={**({'Content-Type': content_type} if body is not None else {}), **(headers or {})})
   response = connection.getresponse()
   return response.status, response.read()
 
@@ -301,6 +303,19 @@ class TestLinks(OpenpilotTestCase):
     place = read_link(link)
     assert place.coordinates is None and place.query == query
 
+  @parameterized.expand([
+    ('https://waze.com/ul?ll=32.0853%2C34.7818&navigate=yes', (32.0853, 34.7818)),
+    ('https://www.waze.com/live-map/directions?to=ll.32.0853%2C34.7818', (32.0853, 34.7818)),
+    ('https://waze.com/ul/h9q8yyk8ytpxr', (37.7749, -122.4194)),  # a geohash after the h
+    ('https://waze.com/ul/hu4pruydqqv', (57.64911, 10.40744)),
+  ])
+  def test_waze_links(self, link, coordinates):
+    place = read_link(link)
+    assert place.coordinates is not None and all(math.isclose(a, b, abs_tol=0.001) for a, b in zip(place.coordinates, coordinates, strict=True))
+
+  def test_other_sites_are_not_waze(self):
+    assert read_link('https://example.com/ul/hu4pruydqqv').coordinates is None
+
   def test_interstitials_are_never_destinations(self):
     assert read_link('https://consent.google.com/ml?gl=SE&hl=sv') == Place(None)
     assert read_link('https://www.google.com/sorry/index?q=EgQ') == Place(None)
@@ -429,6 +444,84 @@ class TestNavWeb(OpenpilotTestCase):
     assert status == 200 and get.call_count == 2 and params['NavDestination'] == home
     navweb.set_destination(payload['places'][0])
     assert params['NavDestination'] == {'latitude': 37.6559, 'longitude': -122.4077, 'place_name': COSTCO}
+
+  def test_recent_destinations(self):
+    params = FakeParams()
+    navweb = NavWeb(params)
+    for i in [*range(10), 5]:
+      navweb.set_destination({'latitude': 32 + i / 10, 'longitude': 34.8, 'place_name': f'Place {i}'})
+    assert [p['place_name'] for p in navweb.state()['places']['recent']] == [f'Place {i}' for i in (5, 9, 8, 7, 6, 4, 3, 2)]
+    assert params['NavDestination']['place_name'] == 'Place 5' and params.blocked['NavPlaces']
+    assert navweb.forget_place({'place_name': 'Place 9'})[0] == 200
+    assert [p['place_name'] for p in navweb.state()['places']['recent']] == [f'Place {i}' for i in (5, 8, 7, 6, 4, 3, 2)]
+
+  def test_home_and_work(self):
+    params = FakeParams()
+    navweb = NavWeb(params)
+    assert navweb.state()['places'] == {'home': None, 'work': None, 'recent': []}
+    home = {'latitude': 32.1, 'longitude': 34.8, 'place_name': 'A 1, B', 'name': 'A 1', 'detail': 'B'}
+    assert navweb.save_place({**home, 'slot': 'home'})[0] == 200
+    assert navweb.state()['places'] == {'home': home, 'work': None, 'recent': []} and 'NavDestination' not in params  # saved, not driven to
+    assert navweb.save_place({**home, 'slot': 'recent'})[0] == 400 and navweb.save_place({**home, 'latitude': 91, 'slot': 'work'})[0] == 400
+    navweb.set_destination(home)
+    assert params['NavDestination'] == {'latitude': 32.1, 'longitude': 34.8, 'place_name': 'A 1, B'}
+    params['NavPlaces'] = 'not places'
+    assert navweb.state()['places'] == {'home': None, 'work': None, 'recent': []}
+
+  def test_search_in_israel(self):
+    params = FakeParams(MapboxToken='pk.test')
+    navweb = NavWeb(params)
+    navweb.position = (32.0853, 34.7818)
+    stop, mall = photon_feature('קניון', 34.79, 32.07, osm_value='bus_stop'), photon_feature('קניון', 34.80, 32.09, street='אבא הלל', housenumber='301')
+    response = MagicMock()
+    response.json.return_value = {'features': [stop, mall, mall]}
+    with patch('requests.get', return_value=response) as get:
+      status, payload = navweb.search({'query': 'קניון', 'live': True})
+    get.assert_called_once()  # not Mapbox, which bills every request, while typing
+    asked = get.call_args.kwargs['params']
+    assert get.call_args.args[0] == PHOTON_URL and (asked['lat'], asked['lon']) == (32.1, 34.8)  # only roughly where the car is
+    assert status == 200 and [(p['name'], p['detail'], p['latitude']) for p in payload['places']] == [('קניון', 'אבא הלל 301, תל אביב', 32.09)]
+    assert 1700 < payload['places'][0]['distance'] < 1900
+    with patch('requests.get', side_effect=[response, mapbox(('הרצל 1, חיפה', 32.8, 35.0))]):
+      places = navweb.search({'query': 'קניון'})[1]['places']
+    assert [p['place_name'] for p in places] == ['קניון, אבא הלל 301, תל אביב', 'הרצל 1, חיפה']
+    response.json.return_value = {'features': [stop]}
+    with patch('requests.get', return_value=response):
+      assert len(navweb.search({'query': 'קניון', 'live': True})[1]['places']) == 1  # a stop, with nothing else found
+
+  def test_search_failures_in_israel(self):
+    navweb = NavWeb(FakeParams(MapboxToken='pk.secret'))
+    navweb.position = (32.0853, 34.7818)
+    down = requests.ConnectionError('https://photon.example')
+    with patch('requests.get', side_effect=[down, mapbox(('הרצל 1, חיפה', 32.8, 35.0))]):
+      assert len(navweb.search({'query': 'הרצל 1'})[1]['places']) == 1
+    with patch('requests.get', side_effect=down), self.assertRaises(requests.ConnectionError):
+      navweb.search({'query': 'הרצל 1'})
+    with patch('requests.get', side_effect=down):
+      assert navweb.search({'query': 'הרצל 1', 'live': True}) == (200, {'places': []})
+
+  def test_search_without_a_token(self):
+    navweb = NavWeb(FakeParams())
+    response = MagicMock()
+    response.json.return_value = {'features': [photon_feature('איקאה', 34.86, 32.27)]}
+    with patch('requests.get', return_value=response):
+      assert len(navweb.search({'query': 'איקאה'})[1]['places']) == 1  # Hebrew, wherever the car is
+    assert navweb.search({'query': 'costco'}) == (400, {'error': NO_TOKEN})
+
+  def test_pasted_links_are_picked_like_a_search(self):
+    params = FakeParams()
+    link = {'query': 'Waze: https://waze.com/ul?ll=32.0853%2C34.7818&navigate=yes', 'live': True}
+    response = MagicMock()
+    response.json.return_value = {'features': [photon_feature('חנות', 34.7818, 32.0853, street='אבן גבירול', housenumber='69')]}
+    place = {'latitude': 32.0853, 'longitude': 34.7818}
+    # a link without a name shows the address there, or else the coordinates
+    city = MagicMock()
+    city.json.return_value = {'features': [photon_feature('תל אביב', 34.7818, 32.0853, type='city')]}
+    for answers, name in (([response], 'אבן גבירול 69, תל אביב'), ([city], '32.08530, 34.78180'),
+                          (requests.ConnectionError(), '32.08530, 34.78180')):
+      with patch('requests.get', side_effect=answers):
+        assert NavWeb(params).search(link) == (200, {'places': [place | {'place_name': name}]})
+    assert 'NavDestination' not in params
 
   def test_link_lookups_need_a_token(self):
     params = FakeParams()
@@ -668,7 +761,7 @@ class TestServer(OpenpilotTestCase):
     params = FakeParams()
     with serving(NavWeb(params)) as port:
       status, page = request(port, 'GET', '/')
-      assert status == 200 and b'sunnypilot navigation' in page
+      assert status == 200 and 'לאן נוסעים?'.encode() in page
       status, body = request(port, 'POST', '/api/destination', json.dumps({'text': '37.1, -122.1'}))
       assert status == 200 and json.loads(body)['destination']['latitude'] == 37.1
       status, body = request(port, 'GET', '/api/state')
@@ -683,26 +776,6 @@ class TestServer(OpenpilotTestCase):
       assert request(port, 'POST', '/api/destination', '{"latitude": 1e999, "longitude": 1}')[0] == 400  # inf
       assert request(port, 'POST', '/api/clear', 'x' * (MAX_BODY + 1))[0] == 413
       assert request(port, 'POST', '/api/token', '{}')[0] == 400
-
-  def test_pin(self):
-    params = FakeParams(MapboxToken='pk.secret')
-    del params['NavWebPin']
-    navweb = NavWeb(params)
-    pin = params['NavWebPin']
-    assert len(pin) == 6 and pin.isdigit() and NavWeb(params).pin == pin  # kept
-    wrong = {'X-Pin': '000000' if pin != '000000' else '000001'}
-    with serving(navweb) as port:
-      assert request(port, 'GET', '/', headers=wrong)[0] == 200  # the page itself has nothing private
-      for _ in range(10):  # asking without one never locks the page
-        status, body = request(port, 'GET', '/api/state', headers={'X-Pin': ''})
-        assert status == 401 and b'cret' not in body
-      assert request(port, 'GET', '/api/state', headers={'X-Pin': pin})[0] == 200
-      for _ in range(5):
-        assert request(port, 'POST', '/api/destination', '{"text": "37.1, -122.1"}', headers=wrong)[0] == 401
-      assert request(port, 'GET', '/api/state', headers={'X-Pin': pin})[0] == 429
-      navweb.locked_until = 0.
-      assert request(port, 'GET', '/api/state', headers={'X-Pin': pin})[0] == 200
-    assert 'NavDestination' not in params
 
   def test_other_sites_cannot_post(self):
     # a form on another site can only send a simple content type, which never changes anything
@@ -741,7 +814,7 @@ class TestServer(OpenpilotTestCase):
   def test_request_bodies(self):
     params = FakeParams(NavDestination={'latitude': 37.1, 'longitude': -122.1, 'place_name': ''})
     with serving(NavWeb(params)) as port:
-      headers = {'Host': f'127.0.0.1:{port}', 'Content-Type': 'application/json', 'X-Pin': PIN}
+      headers = {'Host': f'127.0.0.1:{port}', 'Content-Type': 'application/json'}
       assert raw_request(port, 'POST', '/api/clear', headers)[0] == 411
       # '²' passes str.isdigit(), and int() rejects it
       assert raw_request(port, 'POST', '/api/clear', {**headers, 'Content-Length': '²'}, b'{}')[0] == 400
@@ -765,7 +838,7 @@ class TestServer(OpenpilotTestCase):
   @parameterized.expand([
     (b'GET /api/state HT',),
     (b'GET /api/state HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Slow: ',),
-    (b'POST /api/clear HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Pin: 123456\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{',),
+    (b'POST /api/clear HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{',),
   ])
   def test_trickling_clients_are_cut_off(self, start):
     # the handler's timeout restarts with every byte it reads, so alone it would never drop a client sending one byte at a time
@@ -836,7 +909,7 @@ class TestServer(OpenpilotTestCase):
     # the stdlib alone reads up to 100 header lines of 64 KB each, before do_GET or do_POST could refuse them
     def status_line(port, size):
       """The response's status line to a request whose headers are size bytes, the blank line that ends them included."""
-      host = b'Host: 127.0.0.1\r\nX-Pin: ' + PIN.encode() + b'\r\n'
+      host = b'Host: 127.0.0.1\r\n'
       padding = b'X-Padding: ' + b'a' * (size - len(host) - len(b'X-Padding: \r\n\r\n')) + b'\r\n'
       with socket.create_connection(('127.0.0.1', port), timeout=5) as client:
         client.sendall(b'GET /api/state HTTP/1.1\r\n' + host + padding + b'\r\n')
@@ -856,6 +929,10 @@ class TestServer(OpenpilotTestCase):
     assert server.call_args.args[0] == ('0.0.0.0', PORT)
     # the GPS details read the manager's process list and ubloxd's reports too
     assert sub_master.call_args.args[0] == SERVICES and {'managerState', 'ubloxGnss'} <= set(SERVICES) <= set(SERVICE_LIST)
+
+  def test_errors_in_hebrew(self):
+    assert {OFFLINE, LINK_FAILED, MAPBOX_FAILED, NO_TOKEN, *MAPBOX_ERRORS.values()} <= set(ERRORS_HE)
+    assert ERRORS_HE[OFFLINE] in PAGE and '__ERRORS__' not in PAGE
 
   def test_failed_search_keeps_token_out_of_logs(self):
     with serving(NavWeb(FakeParams(MapboxToken='pk.secret'))) as port, \

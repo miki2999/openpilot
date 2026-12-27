@@ -7,10 +7,12 @@ See the LICENSE.md file in the root directory for more details.
 import time
 
 from openpilot.common.params import Params
+from openpilot.selfdrive.ui.sunnypilot.layouts.settings.nav_page_dialog import NavPageDialog
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.sunnypilot.navd.navweb import PORT, access_pin, wifi_address
+from openpilot.sunnypilot.navd.navweb import PORT, wifi_address
+from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr
-from openpilot.system.ui.sunnypilot.widgets.list_view import multiple_button_item_sp, toggle_item_sp
+from openpilot.system.ui.sunnypilot.widgets.list_view import button_item_sp, multiple_button_item_sp, toggle_item_sp
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.list_view import text_item
 from openpilot.system.ui.widgets.scroller_tici import Scroller
@@ -18,12 +20,16 @@ from openpilot.system.ui.widgets.scroller_tici import Scroller
 ADDRESS_PERIOD = 3.0  # s
 
 
+def page_url() -> str | None:
+  address = wifi_address()
+  return f"http://{address}:{PORT}" if address else None
+
+
 class NavigationLayout(Widget):
   def __init__(self):
     super().__init__()
 
     self._params = Params()
-    self._pin = ""
     self._address = ""
     self._address_time = 0.0
     items = self._initialize_items()
@@ -38,8 +44,7 @@ class NavigationLayout(Widget):
   def _page_address(self) -> str:
     now = time.monotonic()
     if not self._address or now - self._address_time > ADDRESS_PERIOD:
-      address = wifi_address()
-      self._address = f"http://{address}:{PORT}" if address else tr("Connect to Wi-Fi")
+      self._address = page_url() or tr("Connect to Wi-Fi")
       self._address_time = now
     return self._address if self._nav_on() else tr("Off")
 
@@ -51,7 +56,8 @@ class NavigationLayout(Widget):
                      param="NavigationEnabled"),
       text_item(lambda: tr("Phone Page"), self._page_address,
                 tr("Open this address on a phone on the same Wi-Fi or hotspot to set the destination and the Mapbox token.")),
-      text_item(lambda: tr("PIN"), lambda: self._pin, tr("The page asks for it once on each phone.")),
+      button_item_sp(lambda: tr("Open on Phone"), lambda: tr("QR CODE"), lambda: tr("Shows a QR code to scan with the phone's camera."),
+                     callback=lambda: gui_app.push_widget(NavPageDialog(page_url)), enabled=self._nav_on),
       toggle_item_sp(tr("Route Card"),
                      tr("Shows the route's next turn on the driving screen: a small card, and a full one with the street and lanes near the turn. " +
                         "It doesn't change how the car drives."),
@@ -95,5 +101,4 @@ class NavigationLayout(Widget):
     self._scroller.render(rect)
 
   def show_event(self):
-    self._pin = access_pin(self._params)
     self._scroller.show_event()

@@ -273,7 +273,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
 
     // navigation
     {"MapboxToken", {PERSISTENT | DONT_LOG, STRING}},
-    {"NavWebPin", {PERSISTENT | DONT_LOG, STRING}},
+    {"NavPlaces", {PERSISTENT | DONT_LOG, JSON}},
     {"PhoneGps", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"PhoneGpsHost", {PERSISTENT, STRING}},
     {"PhoneGpsPort", {PERSISTENT, INT, "11123"}},

@@ -8,14 +8,12 @@ See the LICENSE.md file in the root directory for more details.
 A page on the device's Wi-Fi for setting the navigation destination and Mapbox token from a phone.
 """
 import fcntl
-import hmac
 import http.client
 import io
 import ipaddress
 import json
 import math
 import re
-import secrets
 import socket
 import struct
 import sys
@@ -32,6 +30,9 @@ from openpilot.cereal import log
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.helpers import PHONE_MAX_DELAY, fix_delay, latest_gps_source
+from openpilot.sunnypilot.navd.helpers import Coordinate
+from openpilot.sunnypilot.navd.israel import LATITUDES, LONGITUDES, in_israel
+from openpilot.sunnypilot.navd.navpage import page
 
 PORT = 8082
 WIFI_INTERFACE = 'wlan0'  # the comma's Wi-Fi, also its hotspot's; its cellular link is another interface
@@ -44,14 +45,23 @@ MAX_CONNECTION_TIME = 15.  # s from accept to close, even while the client keeps
 GEOCODE_URL = "https://api.mapbox.com/search/geocode/v6/forward"
 SHORT_LINK_HOSTS = ('maps.app.goo.gl', 'maps.apple')  # shared map links that redirect to one with the place in it
 MAX_REDIRECTS = 5
-PIN_DIGITS = 6
-PIN_TRIES = 5  # wrong PINs in a row before the page locks
-PIN_LOCK_TIME = 60.  # s
+# OpenStreetMap's places and businesses, found as they're typed, without a token. Only used for Israel, where Mapbox knows little.
+PHOTON_URL = "https://photon.komoot.io/api/"
+PHOTON_REVERSE_URL = "https://photon.komoot.io/reverse"
+PHOTON_HEADERS = {'User-Agent': 'openpilot navigation'}
+STOPS = ('bus_stop', 'platform', 'stop_position')  # OSM values
+MAX_PLACES = 8
+MAX_RECENT = 8
+SLOTS = ('home', 'work')
+SAME_PLACE = 150.  # m between two results with the same name, at most, to be one
 
 LINK = re.compile(r'https?://\S+')
 COORDINATES = re.compile(r'^\s*(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)\s*$')
 GOOGLE_PLACE = re.compile(r'!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)')  # the place itself, not the map's viewport
 GOOGLE_STOP = re.compile(r'!1d(-?\d{1,3}\.\d+)!2d(-?\d{1,2}\.\d+)')  # a directions stop, longitude first
+WAZE_GEOHASH = re.compile(r'/ul/h([0-9b-hjkmnp-z]{6,12})/?$')
+WAZE_STOP = re.compile(r'^ll\.(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)$')
+GEOHASH = '0123456789bcdefghjkmnpqrstuvwxyz'
 GOOGLE_VIEWPORT = re.compile(r'@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)')
 COORDINATE_KEYS = ('destination', 'daddr', 'q', 'query', 'coordinate', 'll')  # best first: Google's ll is the map's center
 TEXT_KEYS = ('destination', 'daddr', 'q', 'query', 'address')
@@ -65,6 +75,20 @@ MAPBOX_ERRORS = {
   429: "Too many searches: try again shortly",
 }
 MAPBOX_FAILED = "Mapbox isn't answering right now: try again shortly"
+NO_TOKEN = 'Add a Mapbox token to search, or paste a map link or coordinates instead'
+NO_TOKEN_LINK = 'A Mapbox token is needed to look up this link: save one below, or paste the coordinates instead'
+NO_COORDINATES = 'No coordinates found: paste "latitude, longitude" or a Google or Apple Maps link'
+ERRORS_HE = {
+  OFFLINE: 'המכשיר לא מחובר לאינטרנט. חבר אותו ונסה שוב.',
+  LINK_FAILED: 'הקישור לא נפתח. העתק אותו שוב מהאפליקציה, או חפש את המקום בשם.',
+  MAPBOX_ERRORS[401]: 'ה-Mapbox token חסר או לא תקין. שמור token תקין בהגדרות למטה.',
+  MAPBOX_ERRORS[422]: 'החיפוש ארוך מדי. נסה לקצר.',
+  MAPBOX_ERRORS[429]: 'יותר מדי חיפושים. נסה שוב בעוד רגע.',
+  MAPBOX_FAILED: 'החיפוש לא זמין כרגע. נסה שוב בעוד רגע.',
+  NO_TOKEN: 'כדי לחפש כאן צריך לשמור Mapbox token בהגדרות למטה.',
+  NO_TOKEN_LINK: 'כדי לפתוח את הקישור הזה צריך לשמור Mapbox token בהגדרות למטה.',
+  NO_COORDINATES: 'לא מצאתי מיקום בקישור. נסה לחפש את המקום בשם.',
+}
 
 GPS_SERVICES = ('gpsLocation', 'gpsLocationExternal')
 SERVICES = [*GPS_SERVICES, 'navInstruction', 'managerState', 'ubloxGnss']
@@ -152,6 +176,23 @@ def resolve_link(url: str) -> str:
   return url
 
 
+def waze_coordinates(url: SplitResult) -> tuple[float, float] | None:
+  """The place a Waze share link points to, else None: in its path as a geohash (/ul/h...), or in to=ll.<lat>,<lon>. Its
+  plain ll= is read like the other links'."""
+  if (url.hostname or '').removeprefix('www.') not in ('waze.com', 'ul.waze.com'):
+    return None
+  if (stop := WAZE_STOP.match(parse_qs(url.query).get('to', [''])[0])) is not None:
+    return float(stop[1]), float(stop[2])
+  if (match := WAZE_GEOHASH.search(url.path)) is None:
+    return None
+  ranges = [[-180., 180.], [-90., 90.]]  # longitude first
+  bits = ''.join(f'{GEOHASH.index(character):05b}' for character in match[1])
+  for i, bit in enumerate(bits):
+    span = ranges[i % 2]
+    span[0 if bit == '1' else 1] = sum(span) / 2
+  return sum(ranges[1]) / 2, sum(ranges[0]) / 2
+
+
 def interstitial(url: SplitResult) -> bool:
   """Whether url is Google's cookie consent or unusual traffic page, which has the page it's in front of as continue=."""
   host = url.hostname or ''
@@ -165,6 +206,8 @@ def read_link(link: str) -> Place:
     url = urlsplit(parse_qs(url.query).get('continue', [''])[0])
     if interstitial(url):
       return Place(None)
+  if (waze := waze_coordinates(url)) is not None and valid_coordinates(*waze):
+    return Place(waze)
   query = {key: values[0].strip() for key, values in parse_qs(url.query).items()}
   segments = [unquote_plus(segment).strip() for segment in url.path.split('/')]
   path = '/'.join(segments)
@@ -235,6 +278,70 @@ def geocode(query: str, token: str, near: tuple[float, float] | None) -> list[di
     places.append({'place_name': properties.get('full_address') or properties.get('name') or query,
                    'latitude': float(point['latitude']), 'longitude': float(point['longitude'])})
   return places
+
+
+def distance_between(a: tuple[float, float], b: tuple[float, float]) -> float:
+  return Coordinate(*a).distance_to(Coordinate(*b))
+
+
+def photon_place(feature: dict) -> dict | None:
+  """One of Photon's results as a place to show, else None."""
+  properties = feature.get('properties') or {}
+  longitude, latitude = feature['geometry']['coordinates']
+  street = ' '.join(filter(None, (properties.get('street'), properties.get('housenumber'))))
+  city = properties.get('city') or properties.get('county') or ''
+  name = properties.get('name') or street
+  if not name or not valid_coordinates(latitude, longitude):
+    return None
+  detail = ', '.join(part for part in (street, city) if part and part != name)
+  return {'place_name': ', '.join(filter(None, (name, detail))), 'name': name, 'detail': detail,
+          'latitude': float(latitude), 'longitude': float(longitude)}
+
+
+def search_israel(query: str, near: tuple[float, float] | None) -> list[dict]:
+  """Places in Israel matching a name, an address, or the start of one."""
+  query = search_text(query)
+  if not query:
+    return []
+  options = {'q': query, 'limit': 15, 'bbox': f'{LONGITUDES[0]},{LATITUDES[0]},{LONGITUDES[1]},{LATITUDES[1]}'}
+  if near is not None:  # only roughly where the car is: about 10 km
+    options |= {'lat': round(near[0], 1), 'lon': round(near[1], 1)}
+  response = requests.get(PHOTON_URL, params=options, headers=PHOTON_HEADERS, timeout=5)
+  response.raise_for_status()
+  features = response.json().get('features', [])
+  # many stops are named after the place beside them: only shown when there's nothing else
+  features = [f for f in features if (f.get('properties') or {}).get('osm_value') not in STOPS] or features
+  return [place for feature in features if (place := photon_place(feature)) is not None]
+
+
+def address_near(latitude: float, longitude: float) -> str:
+  """The address nearest to a position in Israel, to show, else ''."""
+  try:
+    response = requests.get(PHOTON_REVERSE_URL, params={'lat': latitude, 'lon': longitude}, headers=PHOTON_HEADERS, timeout=3)
+    response.raise_for_status()
+    feature = response.json()['features'][0]
+    properties = feature['properties']
+    if properties.get('type') not in ('house', 'street', None):  # only the city: no help to tell where it is
+      return ''
+    if properties.get('street'):  # its address, not the shop that happens to be the nearest
+      feature = {**feature, 'properties': {**properties, 'name': None}}
+    place = photon_place(feature)
+  except (requests.RequestException, ValueError, LookupError, TypeError, AttributeError) as e:
+    cloudlog.error(f"navweb: address lookup failed: {type(e).__name__}")
+    return ''
+  return place['place_name'] if place is not None else ''
+
+
+def without_repeats(places: list[dict]) -> list[dict]:
+  """places without those that repeat an earlier one: a street in parts, or a place that both searches found."""
+  kept: list[dict] = []
+  for place in places:
+    position = place['latitude'], place['longitude']
+    if not any(place['place_name'] == other['place_name'] or
+               (place.get('name') and place['name'] == other.get('name') and
+                distance_between(position, (other['latitude'], other['longitude'])) < SAME_PLACE) for other in kept):
+      kept.append(place)
+  return kept
 
 
 def mapbox_error(e: requests.RequestException) -> str:
@@ -613,22 +720,10 @@ def gps_summary(details: dict) -> list[str]:
   return lines
 
 
-def access_pin(params: Params) -> str:
-  """The PIN the page asks for, made once per install and shown in the device's Navigation settings."""
-  pin = params.get("NavWebPin") or ''
-  if not (len(pin) == PIN_DIGITS and pin.isascii() and pin.isdigit()):
-    pin = f'{secrets.randbelow(10 ** PIN_DIGITS):0{PIN_DIGITS}d}'
-    params.put("NavWebPin", pin, block=True)
-  return pin
-
-
 class NavWeb:
   def __init__(self, params: Params | None = None):
     self.params = params if params is not None else Params()
-    self.pin = access_pin(self.params)
-    self.pin_lock = threading.Lock()
-    self.wrong_pins = 0
-    self.locked_until = 0.
+    self.places_lock = threading.Lock()  # for reading the saved places, changing them and writing them back
     self.lock = threading.Lock()
     self.position: tuple[float, float] | None = None  # (latitude, longitude)
     self.instruction: dict | None = None
@@ -644,22 +739,6 @@ class NavWeb:
         'distanceRemaining': instruction.distanceRemaining, 'timeRemaining': instruction.timeRemaining,
       }
       self.gps.update(sm, source)
-
-  def check_pin(self, pin: str) -> tuple[int, dict] | None:
-    """The answer for a request without the right PIN, else None. Too many wrong ones lock the page for everybody."""
-    now = time.monotonic()
-    with self.pin_lock:
-      if now < self.locked_until:
-        return 429, {'error': f'Too many wrong PINs: wait {math.ceil(self.locked_until - now)} s'}
-      if hmac.compare_digest(pin.encode(), self.pin.encode()):
-        self.wrong_pins = 0
-        return None
-      if pin:  # the page asks once without one, to learn that it's needed
-        self.wrong_pins += 1
-        if self.wrong_pins >= PIN_TRIES:
-          self.wrong_pins = 0
-          self.locked_until = now + PIN_LOCK_TIME
-    return 401, {'error': "Enter the PIN shown on the comma: Settings, Navigation"}
 
   def token(self) -> str:
     return (self.params.get("MapboxToken") or '').strip()
@@ -690,48 +769,129 @@ class NavWeb:
     with self.lock:
       return {'destination': self.params.get("NavDestination"), 'navigationEnabled': self.params.get_bool("NavigationEnabled"),
               'isMetric': self.params.get_bool("IsMetric"), 'tokenHint': f'…{token[-4:]}' if token else '',
-              'gps': self.position is not None, 'instruction': self.instruction,
+              'places': self.places(), 'gps': self.position is not None, 'instruction': self.instruction,
               'gpsDetails': self.gps.state(None if offroad is None else not offroad, ublox_available, phone_gps, phone_status)}
 
+  def places(self) -> dict:
+    """The saved places: home and work, each None until it's set, and the last destinations, newest first."""
+    saved = self.param("NavPlaces")
+    saved = saved if isinstance(saved, dict) else {}
+    recent = saved.get('recent')
+    return {**{slot: saved.get(slot) for slot in SLOTS}, 'recent': recent if isinstance(recent, list) else []}
+
+  def remember(self, place: dict) -> None:
+    with self.places_lock:
+      places = self.places()
+      others = [p for p in places['recent'] if p['place_name'] != place['place_name']]
+      places['recent'] = [place, *others][:MAX_RECENT]
+      self.params.put("NavPlaces", places, block=True)
+
+  def find(self, query: str, near: tuple[float, float] | None, live: bool = False) -> list[dict]:
+    """Places matching query. In Israel OpenStreetMap's first, and Mapbox's after them; live, as it's typed, only the first."""
+    token = self.token()
+    if not (in_israel(*near) if near is not None else re.search('[א-ת]', query)):
+      return geocode(query, token, near) if token and not live else []
+    places: list[dict] = []
+    error = None
+    try:
+      places = search_israel(query, near)
+    except (requests.RequestException, ValueError, KeyError, TypeError) as e:
+      cloudlog.error(f"navweb: search failed: {type(e).__name__}")
+      error = e if isinstance(e, requests.RequestException) else None
+    if token and not live:
+      try:
+        places += geocode(query, token, near)
+      except requests.RequestException as e:
+        cloudlog.error(f"navweb: geocoding failed: {type(e).__name__}")
+        error = e
+    if not places and error is not None and not live:
+      raise error
+    return without_repeats(places)
+
   def search(self, body: dict) -> tuple[int, dict]:
+    """Places to pick from for an address, a name, a map link or coordinates. live: the text is still being typed."""
     query = str(body.get('query', '')).strip()
     if not query:
       return 400, {'error': 'Type an address to search for'}
-    if not self.token():
-      return 400, {'error': 'Add a Mapbox token to search, or paste a map link or coordinates instead'}
-    return 200, {'places': geocode(query, self.token(), self.near())}
+    near = self.near()
+    if LINK.search(query) or coordinates_in(query):
+      status, payload = self.read_text(query)
+      if status != 200:
+        return status, payload
+      places = payload['places']
+    else:
+      israel = in_israel(*near) if near is not None else re.search('[א-ת]', query)
+      if not (israel or self.token()):
+        return 400, {'error': NO_TOKEN}
+      places = self.find(query, near, live=body.get('live') is True)
+    if near is not None:
+      places = [{**place, 'distance': distance_between(near, (place['latitude'], place['longitude']))} for place in places]
+    return 200, {'places': places[:MAX_PLACES]}
+
+  def read_text(self, text: str) -> tuple[int, dict]:
+    """The place in a pasted map link or coordinates, or the places to pick from for a link that only names one."""
+    try:
+      place = place_from_text(text)
+    except (requests.RequestException, LinkError) as e:
+      cloudlog.error(f"navweb: could not open a link: {type(e).__name__}")
+      return 502, {'error': OFFLINE if isinstance(e, requests.ConnectionError) else LINK_FAILED}
+    if place.coordinates is not None:
+      latitude, longitude = place.coordinates
+      name = place.name or (address_near(latitude, longitude) if in_israel(latitude, longitude) else '') or f'{latitude:.5f}, {longitude:.5f}'
+      return 200, {'places': [{'latitude': latitude, 'longitude': longitude, 'place_name': name}], 'exact': True}
+    if place.query:
+      return self.look_up(place.query)
+    return 400, {'error': NO_COORDINATES}
 
   def look_up(self, text: str) -> tuple[int, dict]:
     """Places to pick from for a link that names its place without coordinates. The destination stays as it is."""
-    token = self.token()
-    if not token:
-      return 400, {'error': 'A Mapbox token is needed to look up this link: save one below, or paste the coordinates instead'}
     near = self.near()
-    places = geocode(text, token, near)
+    if not (self.token() or (in_israel(*near) if near is not None else re.search('[א-ת]', text))):
+      return 400, {'error': NO_TOKEN_LINK}
+    places = self.find(text, near)
     address = text.partition(',')[2].strip()
     if not places and address:
       # Mapbox has addresses but not businesses, so "Costco Wholesale, 1600 El Camino Real, ..." is found by its address
-      places = geocode(address, token, near)
+      places = self.find(address, near)
     return 200, {'places': places}
+
+  @staticmethod
+  def read_place(body: dict) -> dict | None:
+    """The place in a request's body, else None: without valid coordinates."""
+    latitude, longitude = float(body['latitude']), float(body['longitude'])
+    if not valid_coordinates(latitude, longitude):
+      return None
+    place = {'latitude': latitude, 'longitude': longitude, 'place_name': str(body.get('place_name', ''))[:200] or f'{latitude:.5f}, {longitude:.5f}'}
+    return place | {key: str(body[key])[:200] for key in ('name', 'detail') if body.get(key)}
 
   def set_destination(self, body: dict) -> tuple[int, dict]:
     if 'text' in body:
-      try:
-        place = place_from_text(str(body['text']))
-      except (requests.RequestException, LinkError) as e:
-        cloudlog.error(f"navweb: could not open a link: {type(e).__name__}")
-        return 502, {'error': OFFLINE if isinstance(e, requests.ConnectionError) else LINK_FAILED}
-      if place.coordinates is None:
-        if place.query:
-          return self.look_up(place.query)
-        return 400, {'error': 'No coordinates found: paste "latitude, longitude" or a Google or Apple Maps link'}
-      latitude, longitude = place.coordinates
-      place_name = place.name or f'{latitude:.5f}, {longitude:.5f}'
-    else:
-      latitude, longitude, place_name = float(body['latitude']), float(body['longitude']), str(body.get('place_name', ''))[:200]
-    if not valid_coordinates(latitude, longitude):
+      status, payload = self.read_text(str(body['text']))
+      if status != 200 or not payload.get('exact'):
+        return status, payload
+      body = payload['places'][0]
+    place = self.read_place(body)
+    if place is None:
       return 400, {'error': 'Invalid coordinates'}
-    self.params.put("NavDestination", {'latitude': latitude, 'longitude': longitude, 'place_name': place_name}, block=True)
+    self.params.put("NavDestination", {key: place[key] for key in ('latitude', 'longitude', 'place_name')}, block=True)
+    self.remember(place)
+    return 200, self.state()
+
+  def save_place(self, body: dict) -> tuple[int, dict]:
+    """Keep a place as home or work."""
+    place = self.read_place(body)
+    if place is None or body.get('slot') not in SLOTS:
+      return 400, {'error': 'Invalid place'}
+    with self.places_lock:
+      self.params.put("NavPlaces", self.places() | {body['slot']: place}, block=True)
+    return 200, self.state()
+
+  def forget_place(self, body: dict) -> tuple[int, dict]:
+    """Remove a place from the last destinations."""
+    with self.places_lock:
+      places = self.places()
+      places['recent'] = [p for p in places['recent'] if p['place_name'] != body['place_name']]
+      self.params.put("NavPlaces", places, block=True)
     return 200, self.state()
 
   def clear_destination(self, _body: dict) -> tuple[int, dict]:
@@ -766,7 +926,8 @@ class HeaderReader(io.BufferedIOBase):
 
 def make_handler(navweb: NavWeb):
   routes = {'/api/search': navweb.search, '/api/destination': navweb.set_destination,
-            '/api/clear': navweb.clear_destination, '/api/token': navweb.set_token}
+            '/api/clear': navweb.clear_destination, '/api/token': navweb.set_token,
+            '/api/save': navweb.save_place, '/api/forget': navweb.forget_place}
 
   class Handler(BaseHTTPRequestHandler):
     timeout = 10  # seconds a read or write may stall, so that a stalled client can't hold its thread forever
@@ -810,8 +971,6 @@ def make_handler(navweb: NavWeb):
       if self.path == '/':
         self.send(200, PAGE.encode(), 'text/html; charset=utf-8')
       elif self.path == '/api/state':
-        if (refusal := navweb.check_pin(self.headers.get('X-Pin', ''))) is not None:
-          return self.send_json(*refusal)
         self.send_json(200, navweb.state())
       else:
         self.send_json(404, {'error': 'Not found'})
@@ -831,8 +990,6 @@ def make_handler(navweb: NavWeb):
         return self.send_json(413, {'error': 'Request too large'})
       if self.path not in routes:
         return self.send_json(404, {'error': 'Not found'})
-      if (refusal := navweb.check_pin(self.headers.get('X-Pin', ''))) is not None:
-        return self.send_json(*refusal)
       try:
         body = json.loads(self.rfile.read(int(length)) or b'{}')
         status, payload = routes[self.path](body if isinstance(body, dict) else {})
@@ -898,177 +1055,7 @@ class Server(ThreadingHTTPServer):
       super().handle_error(request, client_address)
 
 
-PAGE = """<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>sunnypilot navigation</title>
-<style>
-  :root { color-scheme: dark; --bg: #0b1014; --card: #151c22; --line: #26313a; --text: #e8eef2; --muted: #93a1ad; --accent: #48eb84; --danger: #ff6b6b; }
-  * { box-sizing: border-box; }
-  body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); font: 16px/1.4 -apple-system, system-ui, sans-serif; }
-  main { max-width: 560px; margin: 0 auto; display: grid; gap: 14px; }
-  h1 { font-size: 20px; margin: 4px 0; }
-  [hidden] { display: none !important; }
-  section { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: grid; gap: 10px; }
-  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0; }
-  .row { display: flex; gap: 8px; }
-  input { flex: 1; min-width: 0; padding: 12px; border-radius: 10px; border: 1px solid var(--line); font-size: 16px;
-          background: var(--bg); color: var(--text); }
-  button { padding: 12px 14px; border-radius: 10px; border: 0; background: var(--accent); color: #04140a; font-weight: 600; font-size: 15px; }
-  button.secondary { background: var(--line); color: var(--text); }
-  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-  li button { width: 100%; text-align: left; background: var(--bg); color: var(--text); border: 1px solid var(--line); font-weight: 500; }
-  .muted { color: var(--muted); font-size: 14px; }
-  .error { position: fixed; left: 16px; right: 16px; bottom: 16px; max-width: 528px; margin: 0 auto; padding: 12px 14px; border-radius: 10px;
-           background: #3a1416; border: 1px solid var(--danger); color: #ffd6d6; font-size: 14px; }
-  .error:empty { display: none; }
-  .value { font-size: 18px; font-weight: 600; word-break: break-word; }
-  .gps { padding-left: 10px; border-left: 2px solid var(--line); color: var(--muted); font-size: 13px; word-break: break-word; }
-  .gps strong { display: block; color: var(--text); font-weight: 600; }
-</style>
-</head>
-<body>
-<main>
-  <h1>sunnypilot navigation</h1>
-  <section id="pin-section" hidden>
-    <h2>PIN</h2>
-    <div class="muted">Shown on the comma: Settings, Navigation</div>
-    <form class="row" id="pin-form"><input id="pin" inputmode="numeric" maxlength="6" autocomplete="off"><button>OK</button></form>
-  </section>
-  <section>
-    <h2>Destination</h2>
-    <div class="value" id="destination">None</div>
-    <div class="muted" id="status"></div>
-    <div class="gps"><strong>GPS details</strong><div id="gps-details"></div></div>
-    <div class="row"><button class="secondary" id="clear">Clear destination</button></div>
-  </section>
-  <section>
-    <h2>Search an address</h2>
-    <form class="row" id="search-form"><input id="query" placeholder="123 Main St, City" autocomplete="off"><button>Search</button></form>
-    <ul id="results"></ul>
-  </section>
-  <section>
-    <h2>Or paste a map link or coordinates</h2>
-    <form class="row" id="link-form"><input id="link" placeholder="Google/Apple Maps link, or 37.77, -122.42" autocomplete="off"><button>Go</button></form>
-    <div class="muted">For businesses and other places: share the place from your maps app, copy the link, and paste it here.</div>
-  </section>
-  <section>
-    <h2>Mapbox token</h2>
-    <div class="muted" id="token-state"></div>
-    <form class="row" id="token-form"><input id="token" placeholder="pk.…" autocomplete="off" autocapitalize="off"><button>Save</button></form>
-  </section>
-  <div class="error" id="error"></div>
-</main>
-<script>
-const $ = (id) => document.getElementById(id);
-let errorTimer;
-const showError = (message) => {
-  $('error').textContent = message || '';
-  clearTimeout(errorTimer);
-  if (message) errorTimer = setTimeout(() => { $('error').textContent = ''; }, 6000);
-};
-
-let pin = localStorage.getItem('pin') || '';
-async function call(path, body) {
-  const headers = {'X-Pin': pin};
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
-  const response = await fetch(path, body === undefined ? {headers} : {method: 'POST', headers, body: JSON.stringify(body)});
-  const payload = await response.json();
-  if (response.status === 401) { pin = ''; localStorage.removeItem('pin'); }
-  $('pin-section').hidden = pin !== '';
-  if (!response.ok) throw new Error(payload.error || 'Request failed');
-  return payload;
-}
-
-let metric = false;
-function formatDistance(meters) {
-  if (metric) return meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${Math.round(meters / 10) * 10} m`;
-  const miles = meters / 1609.34;
-  return miles >= 0.2 ? `${miles.toFixed(1)} mi` : `${Math.round(meters * 3.28084 / 50) * 50} ft`;
-}
-
-function render(state) {
-  metric = state.isMetric;
-  const destination = state.destination;
-  $('destination').textContent = destination ? (destination.place_name || `${destination.latitude.toFixed(5)}, ${destination.longitude.toFixed(5)}`) : 'None';
-  const parts = [];
-  if (!state.navigationEnabled) parts.push('Navigation is off: turn on "navigation (alpha)" in the device\\'s developer settings.');
-  parts.push(state.gps ? 'GPS fix: yes' : 'GPS fix: waiting (the car must be on)');
-  if (state.instruction) {
-    const i = state.instruction;
-    parts.push(`Next: ${i.text || 'continue'} in ${formatDistance(Math.max(0, i.distance))} · ${Math.max(1, Math.round(i.timeRemaining / 60))} min to go`);
-  } else if (destination) {
-    parts.push('Route: waiting (needs GPS, internet, and a token or comma routing)');
-  }
-  $('status').textContent = parts.join(' · ');
-  // a line each, as text: never read as HTML
-  $('gps-details').replaceChildren(...(state.gpsDetails?.summary ?? []).map((line) => {
-    const item = document.createElement('div');
-    item.textContent = line;
-    return item;
-  }));
-  $('token-state').textContent = state.tokenHint
-    ? `Saved (${state.tokenHint}). Paste a new one to replace it, or save empty to remove it.`
-    : 'Not set. Create a free access token at mapbox.com.';
-}
-
-$('pin-form').addEventListener('submit', (event) => {
-  event.preventDefault();
-  pin = $('pin').value.trim();
-  localStorage.setItem('pin', pin);
-  $('pin').value = '';
-  refresh();
-});
-
-async function refresh() {
-  if (!pin) { $('pin-section').hidden = false; return; }
-  try { render(await call('/api/state')); } catch (e) { showError(e.message); }
-}
-
-function showPlaces(places) {
-  showError(places.length ? '' : 'No matches');
-  $('results').replaceChildren(...places.map((place) => {
-    const item = document.createElement('li');
-    const button = document.createElement('button');
-    button.textContent = place.place_name;
-    button.addEventListener('click', () => setDestination(place));
-    item.append(button);
-    return item;
-  }));
-}
-
-async function setDestination(body) {
-  try {
-    const payload = await call('/api/destination', body);
-    // a link that names its place without coordinates gives places to pick from, like a search
-    if (payload.places) return showPlaces(payload.places);
-    render(payload);
-    $('results').replaceChildren();
-    $('link').value = '';
-    showError('');
-  } catch (e) { showError(e.message); }
-}
-
-$('search-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  try { showPlaces((await call('/api/search', {query: $('query').value})).places); } catch (e) { showError(e.message); }
-});
-
-$('link-form').addEventListener('submit', (event) => { event.preventDefault(); setDestination({text: $('link').value}); });
-$('clear').addEventListener('click', async () => { try { render(await call('/api/clear', {})); } catch (e) { showError(e.message); } });
-$('token-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  try { render(await call('/api/token', {token: $('token').value})); $('token').value = ''; showError(''); } catch (e) { showError(e.message); }
-});
-
-refresh();
-setInterval(refresh, 2000);
-</script>
-</body>
-</html>
-"""
+PAGE = page(ERRORS_HE)
 
 
 def main():
