@@ -73,11 +73,11 @@ def get_jerk_factor(personality=log.LongitudinalPersonality.standard):
     raise NotImplementedError("Longitudinal personality not supported")
 
 
-def get_T_FOLLOW(personality=log.LongitudinalPersonality.standard, closer=False):
+def get_T_FOLLOW(personality=log.LongitudinalPersonality.standard, closer=0.0):
   if personality in (log.LongitudinalPersonality.relaxed, log.LongitudinalPersonality.standard):
     return 1.45
   elif personality==log.LongitudinalPersonality.aggressive:
-    return 1.0 if closer else 1.25  # sunnypilot: closer with CloserFollowing
+    return 1.25 - 0.25 * closer  # sunnypilot: up to 0.25 s closer with CloserFollowing
   else:
     raise NotImplementedError("Longitudinal personality not supported")
 
@@ -217,7 +217,7 @@ def gen_long_ocp():
 class LongitudinalMpc:
   def __init__(self, dt=DT_MDL):
     self.dt = dt
-    self.closer_following = False
+    self.closer_following = 0.0
     self.solver = AcadosOcpSolverCython(MODEL_NAME, ACADOS_SOLVER_TYPE, N)
     self.reset()
     self.source = LongitudinalPlanSource.cruise

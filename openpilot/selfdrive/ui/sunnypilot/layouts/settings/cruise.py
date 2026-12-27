@@ -50,7 +50,7 @@ class CruiseLayout(Widget):
     self.closer_following_toggle = toggle_item_sp(
       title=tr("Closer Following (Alpha)"),
       description=tr("With the Aggressive personality, follows the car ahead at about 1.25 s instead of 1.5 s. " +
-                     "That leaves less time to react when it brakes hard."),
+                     "That leaves less time to react. The normal gap comes back while the car ahead brakes hard."),
       param="CloserFollowing")
 
     self.open_road_pace_toggle = toggle_item_sp(

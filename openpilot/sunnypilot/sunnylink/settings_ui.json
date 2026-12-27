@@ -719,7 +719,7 @@
               "key": "CloserFollowing",
               "widget": "toggle",
               "title": "Closer Following (Alpha)",
-              "description": "With the Aggressive personality, follows the car ahead at about 1.25 s instead of 1.5 s. That leaves less time to react when it brakes hard.",
+              "description": "With the Aggressive personality, follows the car ahead at about 1.25 s instead of 1.5 s. That leaves less time to react. The normal gap comes back while the car ahead brakes hard.",
               "enablement": [
                 {
                   "type": "capability",
