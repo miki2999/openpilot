@@ -26,8 +26,9 @@ JUMP = 10.0  # m, a bigger change than this is another line
 LINE_OFFSET = 3.0  # m the car reports beyond the distance from the front bumper to the line, measured on video of three stops
 LEAD_KEEPS_GOING = 2.0  # m/s, a car ahead before the line that isn't this much slower is driving through, so the light isn't ours
 
-# Red light stop. Our own stops as the first car at the line read 4 to 5 m, so 1 to 2 m from the bumper.
-STOP_DISTANCE = 4.5  # m
+# Red light stop. The driver's own stops as the first car at the line, 21 of them, read 4 m most of the time, so 1 m from
+# the bumper.
+STOP_DISTANCE = 4.0  # m
 STOP_RED_TIME = 1.0  # s of red before braking
 START_DECEL = 1.0  # m/s^2, leave the approach to the model until this much is needed
 MAX_DECEL = 2.5  # m/s^2, a red that needs more is only warned about
@@ -38,12 +39,15 @@ YELLOW_MAX_DISTANCE = 200.0  # m
 MODEL_SLOWS = -0.2  # m/s^2, the model has to be slowing down too, so another lane's light doesn't brake the car
 BRAKE_JERK = 2.0  # m/s^3
 
-# Closer stop: the model tends to stop 1 to 2 m early
-CLOSER_SPEED = 5.0  # m/s, only for the end of the stop
+# Closer stop: the model tends to stop 1 to 3 m early
+CLOSER_SPEED = 6.0  # m/s, only for the end of the stop
 CLOSER_MODEL_DECEL = 0.3  # m/s^2, the model has to be stopping
-CLOSER_SHORT = (0.5, 3.5)  # m the model stops short of our stop: otherwise it's stopping for something else
-CLOSER_EXTRA = 2.0  # m, never further than this past where the model would stop
+CLOSER_SHORT = (0.3, 4.0)  # m the model stops short of our stop: otherwise it's stopping for something else
+CLOSER_EXTRA = 3.0  # m, never further than this past where the model would stop
 CLOSER_RELIEF = 1.0  # m/s^2, never brake this much less than the model wants
+CLOSER_MAX_DECEL = 2.0  # m/s^2, to finish the stop
+CLOSER_MODEL_GOES = 0.3  # m/s^2, the model drives off: it isn't our light, or it's green by now
+CLOSER_HARD_BRAKE = [-3.5, -2.5]  # m/s^2, the model braking this hard sees something else: no relief, all of it
 
 
 class TrafficLightHelper:
@@ -83,6 +87,7 @@ class TrafficLightHelper:
   def _reset_closer(self) -> None:
     self._closer_left = 0.0
     self._closer_floor: float | None = None
+    self.closer_should_stop = False
 
   @property
   def line_distance(self) -> float:
@@ -159,26 +164,39 @@ class TrafficLightHelper:
 
   def _update_closer(self, v_ego: float, model_accel: float, allowed: bool) -> None:
     left = self.distance - STOP_DISTANCE
-    if not self.closer_enabled or not allowed or self.color != RED or self._red_time < STOP_RED_TIME or self._lost_time > 0.0 or \
-       self._gas_used or left <= 0.0 or v_ego < 0.3:
+    if not self.closer_enabled or not allowed or self.color != RED or self._red_time < STOP_RED_TIME or self._gas_used:
       self._reset_closer()
       return
 
     if self._closer_floor is None:
-      if v_ego > CLOSER_SPEED or model_accel > -CLOSER_MODEL_DECEL:
+      if self._lost_time > 0.0 or left <= 0.0 or not 0.3 < v_ego < CLOSER_SPEED or model_accel > -CLOSER_MODEL_DECEL:
         return
       model_stop = v_ego ** 2 / (2 * -model_accel)
       if not CLOSER_SHORT[0] < left - model_stop < CLOSER_SHORT[1]:
         return
       self._closer_left = model_stop + CLOSER_EXTRA
+    elif model_accel > CLOSER_MODEL_GOES:
+      self._reset_closer()
+      return
     else:
       self._closer_left -= v_ego * DT_MDL
-    self._closer_left = min(self._closer_left, left)
-    self._closer_floor = -v_ego ** 2 / (2 * max(self._closer_left, 0.1))
+    # a stop it stretches it also finishes, whatever the model asks for in between, and holds until the light changes
+    self._closer_floor = max(-v_ego ** 2 / (2 * max(min(self._closer_left, left), 0.1)), -CLOSER_MAX_DECEL)
+    if v_ego < 0.5 or min(self._closer_left, left) <= 0.0:
+      self._closer_floor = min(self._closer_floor, -0.5)
+    self.closer_should_stop = v_ego < 0.3
+
+  @property
+  def stop_accels(self) -> list[tuple[float, bool]]:
+    """The most acceleration, and whether to stop, for the stops this makes"""
+    stops = [] if self.accel is None else [(self.accel, self.should_stop)]
+    return stops if self._closer_floor is None else [*stops, (self._closer_floor, self.closer_should_stop)]
 
   def stretch_stop(self, accel: float) -> float:
     """The model's acceleration, braking less for the last meters to the line"""
-    return accel if self._closer_floor is None else max(accel, min(self._closer_floor, accel + CLOSER_RELIEF))
+    if self._closer_floor is None:
+      return accel
+    return max(accel, min(self._closer_floor, accel + float(np.interp(accel, CLOSER_HARD_BRAKE, [0.0, CLOSER_RELIEF]))))
 
   def update(self, sm: messaging.SubMaster, events_sp: EventsSP, plan_accel: float = 0.0) -> None:
     self.frame += 1

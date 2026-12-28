@@ -83,7 +83,8 @@ class VisualsLayout(Widget):
       ),
       "RedLightStopCloser": (
         lambda: tr("Stop Closer to the Line (Alpha)"),
-        tr("At a red light, the model often stops 1 to 2 m early. This brakes a little less at the very end, so the car stops closer to the line. " +
+        tr("At a red light, the model often stops 1 to 3 m early. This brakes a little less for the last meters, " +
+           "so the car stops about 1 m before the line, also in a turn lane with the blinker on. " +
            "Only when you are first at the light and the model is already stopping for that line." +
            "<br>Needs Car Traffic Light and openpilot longitudinal control. " +
            "It is the driver's responsibility to observe their environment and brake when needed."),

@@ -204,8 +204,8 @@ class TestCloserStop(TestTrafficLightHelper):
       left = distance - model_stops_at
       model = -min(v ** 2 / (2 * max(left, 0.3)), 2.5)
       self.step(distance=float(round(distance + reported)), v=v, accel=model, **kwargs)
-      wanted = self.helper.stretch_stop(model)
-      assert model <= wanted <= max(model, 0.)
+      wanted = min([self.helper.stretch_stop(model)] + [accel for accel, _ in self.helper.stop_accels])
+      assert wanted <= max(model, 0.)
       relief = max(relief, wanted - model)
       a += (wanted - a) * DT_MDL / 0.3
       new_v = max(v + a * DT_MDL, 0.)
@@ -218,7 +218,60 @@ class TestCloserStop(TestTrafficLightHelper):
 
   def test_stops_closer(self):
     early, closer = self.stop(closer=False), self.stop()
-    assert closer < early - 0.4 and closer > 4.0, (early, closer)
+    assert early > 5.5 and 3.6 < closer < 4.8, (early, closer)
+
+  def test_same_place_wherever_the_model_stops(self):
+    # this model insists on its own stop more than the real one, so an early stop isn't stretched all the way
+    stops = [round(self.stop(model_stops_at=model_stops_at), 2) for model_stops_at in (5., 6., 7.)]
+    assert all(3.5 < stop < 5.2 for stop in stops), stops
+
+  def test_a_short_misreading_does_not_stop_early(self):
+    def floors(misread):
+      self.start(closer=True)
+      distance = 17.
+      for i in range(40):
+        self.step(distance=float(round(distance)) - (3. if misread and i in (32, 33) else 0.), v=4., accel=-1.4)
+        distance -= 4. * DT_MDL
+      return self.helper.stop_accels[-1][0]
+    assert abs(floors(True) - floors(False)) < 0.05
+
+  def test_finishes_the_stop_when_the_model_lets_go(self):
+    self.start(closer=True)
+    v, distance = 5.5, 17.
+    for _ in range(400):
+      model = -1.6 if distance > 8. else 0.  # and no stop from the model
+      self.step(distance=float(round(distance)), v=v, accel=model)
+      accel = min([self.helper.stretch_stop(model)] + [a for a, _ in self.helper.stop_accels])
+      v = max(v + accel * DT_MDL, 0.)
+      distance -= v * DT_MDL
+      if v == 0.:
+        break
+    assert v == 0. and distance > 3., distance
+    for _ in range(100):
+      self.step(distance=float(round(distance)), v=0., accel=0.)
+    assert self.helper.stop_accels == [(-0.5, True)]
+    for _ in range(10):
+      self.step(color=GREEN, distance=float(round(distance)), v=0., accel=0.)
+    assert not self.helper.stop_accels
+
+  def roll(self):
+    distance = 15.5
+    for _ in range(32):
+      self.step(distance=float(round(distance)), v=3.5, accel=-1.3)
+      distance -= 3.5 * DT_MDL
+    assert self.helper.stop_accels
+
+  def test_goes_when_the_model_goes(self):
+    self.start(closer=True)
+    self.roll()
+    self.step(distance=10., v=3.5, accel=0.6)
+    assert not self.helper.stop_accels and self.helper.stretch_stop(0.6) == 0.6
+
+  def test_no_relief_when_the_model_brakes_hard(self):
+    self.start(closer=True)
+    self.roll()
+    self.step(distance=10., v=3.5, accel=-3.5)
+    assert self.helper.stretch_stop(-3.5) == -3.5
 
   def test_only_for_this_line(self):
     # already at the line, stopping for something well before it, a car ahead, another light
@@ -238,6 +291,6 @@ class TestCloserStop(TestTrafficLightHelper):
       self.step(distance=10., v=3.5, accel=-1.2)
       assert self.helper.stretch_stop(-1.2) == -1.2
 
-  def test_a_wrong_distance_adds_two_meters_at_most(self):
+  def test_a_wrong_distance_adds_three_meters_at_most(self):
     for reported in (1., 2., 3., 5.):
-      assert self.stop(reported=reported) > self.stop(closer=False) - 2.1, reported
+      assert self.stop(reported=reported) > self.stop(closer=False) - 3.2, reported

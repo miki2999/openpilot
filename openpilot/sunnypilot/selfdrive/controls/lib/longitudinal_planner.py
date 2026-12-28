@@ -130,8 +130,7 @@ class LongitudinalPlannerSP:
     return self.traffic_light_helper.stretch_stop(accel)
 
   def red_light_candidates(self) -> list[tuple[float, bool]]:
-    helper = self.traffic_light_helper
-    return [] if helper.accel is None else [(helper.accel, helper.should_stop)]
+    return self.traffic_light_helper.stop_accels
 
   def publish_longitudinal_plan_sp(self, sm: messaging.SubMaster, pm: messaging.PubMaster) -> None:
     plan_sp_send = messaging.new_message('longitudinalPlanSP')
