@@ -825,6 +825,18 @@ class NavDesireController:
     return self.route_turn_signal or self.turning is not None or (self.started and not self.tracker.passed)
 
   @property
+  def leaves_blinker(self) -> bool:
+    """The route has nothing for the blinker that is on, so it is the lane turn desire's: the maneuver ahead is no turn, or
+    turns the other way. Mapbox calls some real corners slight turns, and the driver may leave the route. Not a split to
+    the blinker's side, which is the route's keep, nor a blinker left on from a maneuver the car has passed."""
+    maneuver = self.tracker.maneuver
+    if self.blinker is None or self.blinker == self.stale_blinker or maneuver is None or self.tracker.passed:
+      return False
+    if maneuver[0] in SPLIT_TYPES and self.blinker in signal_sides(maneuver):
+      return False
+    return self.tracker.turn() != self.blinker
+
+  @property
   def lined_up(self) -> bool:
     """The car still faces along the approach, not into the turn."""
     return self.turned < NAV_TURN_LINED_UP

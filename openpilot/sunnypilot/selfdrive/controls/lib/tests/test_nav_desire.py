@@ -2098,11 +2098,38 @@ class TestDesireHelperNavigation(OpenpilotTestCase):
     edges = pulses(drive(desire_helper(lane_turns=True), 100., 5., 18., carstate=car(vEgo=5., rightBlinker=True)))
     assert len(edges) == 1 and edges[0] <= trigger_distance(5.)
 
-  def test_blinker_for_other_turn_is_not_held(self):
-    # neither the route's turn signal nor a lane turn while the route has the turns, so a lane change may still use it
+  def test_blinker_for_other_turn_is_a_lane_turn(self):
+    # the route turns left, the driver signals right: the route has nothing for that blinker, so the lane turn goes out
     dh = desire_helper(lane_turns=True)
-    assert run_once(dh, car(vEgo=5., rightBlinker=True), nav(modifier='left', distance=70.)) == log.Desire.none
+    assert run_once(dh, car(vEgo=5., rightBlinker=True), nav(modifier='left', distance=70.)) == log.Desire.turnRight
     assert not dh.nav_desire.route_turn_signal and dh.route_blinker_side is None
+
+  @parameterized.expand([('turn', 'slight right'), ('turn', 'straight'), ('continue', 'slight right'), ('roundabout', 'right'), ('arrive', 'straight')])
+  def test_lane_turn_where_the_route_has_no_turn(self, kind, modifier):
+    # a corner Mapbox calls a slight right, 08:21 on 29.12.: the route never turns there, so the driver's blinker still has
+    # to reach the model, once, from the blinker on, and through navd moving on to the next maneuver
+    dh = desire_helper(lane_turns=True)
+    blinker = car_state(vEgo=6., rightBlinker=True)
+    frames = drive(dh, 40., 6., 1., carstate=car_state(vEgo=6.), maneuver_type=kind, modifier=modifier)
+    frames += drive(dh, 34., 6., 3.5, carstate=blinker, maneuver_type=kind, modifier=modifier)
+    assert pulses(frames, (log.Desire.turnRight,)) == [34.]
+    frames = drive(dh, 240., 6., 1., carstate=blinker, position=700.)
+    assert frames[-1][0] == log.Desire.turnRight and dh.route_blinker_side is None
+
+  @parameterized.expand([('off ramp', 'slight right'), ('fork', 'right')])
+  def test_no_lane_turn_at_the_routes_split(self, kind, modifier):
+    # an exit or a fork to the blinker's side is the route's keep, not a turn
+    dh = desire_helper(lane_turns=True)
+    assert not pulses(drive(dh, 60., 6., 5., carstate=car_state(vEgo=6., rightBlinker=True), maneuver_type=kind, modifier=modifier), TURN_DESIRES)
+
+  def test_no_lane_turn_for_a_blinker_left_on(self):
+    # steering off through the route's right turn, back on past it with the blinker still on, also once navd moved on
+    dh = desire_helper(lane_turns=True)
+    blinker = car_state(vEgo=5., rightBlinker=True)
+    frames = drive(dh, 30., 5., 7., carstate=blinker, lateral_active=False, position=1080.)
+    frames += drive(dh, -5., 5., 1., carstate=blinker, position=1080.)
+    frames += drive(dh, 70., 5., 4., carstate=blinker, modifier='slight right', position=1000.)
+    assert not pulses(frames, TURN_DESIRES)
 
   def test_route_blinker_never_starts_nudgeless_lane_change(self):
     dh = desire_helper(lane_change=AutoLaneChangeMode.NUDGELESS)

@@ -90,11 +90,12 @@ class DesireHelper:
     route_turning = self.nav_desire.turning is not None
     if self.nav_desire.owns_turn_desire or self.route_blinker_side is not None:
       self.lane_turn_direction = self.nav_desire.turn_direction
-    elif self.nav_desire.route_active and not failed and not (lane_turning and TURN_DESIRES[self.lane_turn_direction] == self.turn_desire):
+    elif (self.nav_desire.route_active and not failed and not self.nav_desire.leaves_blinker
+          and not (lane_turning and TURN_DESIRES[self.lane_turn_direction] == self.turn_desire)):
       # with route turns on and a route, the route has the turns: a lane turn desire for a blinker the route cannot latch
       # yet (steering off, beyond the signal distance, the last turn not yet behind) would turn at once, then keep the route
       # from latching that blinker at all. One that went out while there was no route keeps going, and keeps the route off
-      # that blinker, which would pulse again.
+      # that blinker, which would pulse again. A blinker the route has nothing for is the lane turn's.
       self.lane_turn_direction = TurnDirection.none
 
     # A route turn lane: the route's own lane change toward the turn into the turn lane opening beside the car, with no
