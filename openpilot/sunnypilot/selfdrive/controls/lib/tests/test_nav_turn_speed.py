@@ -22,7 +22,7 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET
 from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP
-from openpilot.sunnypilot.selfdrive.controls.lib.nav_desire import NAV_TURN_HOLD, NAV_TURN_MARGIN, NAV_TURN_SPEED, NavDesireController, \
+from openpilot.sunnypilot.selfdrive.controls.lib.nav_desire import NAV_TURN_FAR_SPEED, NAV_TURN_HOLD, NAV_TURN_MARGIN, NAV_TURN_SPEED, NavDesireController, \
   NavInputs, turn_speed_limit
 from openpilot.sunnypilot.selfdrive.controls.lib.nav_turn_speed import NAV_TURN_ALERT_DECEL, NAV_TURN_ALERT_RESET, NAV_TURN_JERK, \
   NAV_TURN_MAX_DECEL, NavTurnSpeedController
@@ -198,6 +198,18 @@ class TestNavTurnSpeed(OpenpilotTestCase):
     assert step(c, submaster(10.), 15.) == [EventNameSP.navTurnSlowing]
     assert not step(c, submaster(NAV_TURN_SPEED), NAV_TURN_SPEED, frames=round(2 * NAV_TURN_ALERT_RESET / DT_MDL))
     assert not step(c, submaster(NAV_TURN_SPEED), NAV_TURN_SPEED + 1.5)
+
+  def test_holds_the_far_side_turn_speed(self):
+    # without braking below it, and without a new alert
+    c = controller()
+    assert not step(c, submaster(NAV_TURN_FAR_SPEED), NAV_TURN_FAR_SPEED)
+    assert c.active and abs(c.a_target) < 0.01
+    assert not step(c, submaster(NAV_TURN_FAR_SPEED), NAV_TURN_FAR_SPEED + 0.4)
+    assert step(c, submaster(NAV_TURN_FAR_SPEED), NAV_TURN_FAR_SPEED + 1.5) == [EventNameSP.navTurnSlowing]
+    p = plant(lead_relevancy=False, speed=NAV_TURN_FAR_SPEED)
+    for _ in range(round(10. / DT_MDL)):
+      p.step(v_cruise=20., nav_turn_speed=NAV_TURN_FAR_SPEED)
+    assert abs(p.speed - NAV_TURN_FAR_SPEED) < 0.2, p.speed
 
   def test_alerts_again_only_after_a_pause(self):
     c = controller()

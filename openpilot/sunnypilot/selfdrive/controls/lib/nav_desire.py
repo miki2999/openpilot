@@ -200,6 +200,7 @@ NAV_STANDSTILL_SPEED = 0.1  # m/s
 
 # The slowdown: from the highest speed the car can slow to turn speed from at a gentle deceleration, to turn speed by the turn
 NAV_TURN_SPEED = 4.5  # m/s; 10 mph keeps a tight right turn within openpilot's 3 m/s^2 lateral acceleration cap
+NAV_TURN_FAR_SPEED = 5.5  # m/s; for a far side turn the driver signals for (left, where traffic keeps right), the wide one
 NAV_TURN_MARGIN = 15.  # m before the maneuver point the car is down to turn speed
 NAV_TURN_DECEL = 0.8  # m/s^2
 NAV_TURN_MAX_DECEL = 1.5  # m/s^2 plannerd slows for a route turn at most, when the turn comes up late
@@ -494,9 +495,9 @@ def signal_distance(v_ego: float) -> float:
   return float(np.clip(NAV_TURN_SIGNAL_BASE_DISTANCE + max(v_ego, 0.) * NAV_TURN_SIGNAL_TIME, *NAV_TURN_SIGNAL_DISTANCE))
 
 
-def turn_speed_limit(distance: float) -> float:
+def turn_speed_limit(distance: float, turn_speed: float = NAV_TURN_SPEED) -> float:
   """The highest speed this far before a turn from which the car slows to turn speed at the profile's deceleration."""
-  return math.sqrt(NAV_TURN_SPEED ** 2 + 2 * NAV_TURN_DECEL * max(distance - NAV_TURN_MARGIN, 0.))
+  return math.sqrt(turn_speed ** 2 + 2 * NAV_TURN_DECEL * max(distance - NAV_TURN_MARGIN, 0.))
 
 
 def slowdown_distance(v_ego: float) -> float:
@@ -516,7 +517,7 @@ def early_signal_distance(v_ego: float) -> float:
   return max(approach_distance(v_ego), NAV_TURN_EARLY_SIGNAL_TIME * max(v_ego, 0.))
 
 
-def time_to_steer(distance: float, v_ego: float, slowing: bool, to: float = NAV_TURN_STEER_DISTANCE) -> float:
+def time_to_steer(distance: float, v_ego: float, slowing: bool, to: float = NAV_TURN_STEER_DISTANCE, turn_speed: float = NAV_TURN_SPEED) -> float:
   """Seconds until the car reaches the steering point, or `to` m before the maneuver point: at its speed, or while
   openpilot slows it for this turn, at the speed the slowdown will impose, the profile reached braking at most
   NAV_TURN_MAX_DECEL."""
@@ -533,7 +534,7 @@ def time_to_steer(distance: float, v_ego: float, slowing: bool, to: float = NAV_
   for i in range(steps):
     s = to + (i + 0.5) * ds  # m before the maneuver point
     braked = math.sqrt(max(v_ego ** 2 - 2 * NAV_TURN_MAX_DECEL * (distance - s), 0.))
-    t += ds / max(min(v_ego, max(turn_speed_limit(s), braked)), NAV_TURN_TRIGGER_MIN_SPEED)
+    t += ds / max(min(v_ego, max(turn_speed_limit(s, turn_speed), braked)), NAV_TURN_TRIGGER_MIN_SPEED)
   return t
 
 
@@ -737,7 +738,8 @@ class NavDesireController:
     self.gas_frame = -1  # the frame the gas last called off the current maneuver's turn
     self.passed_frame: int | None = None  # the frame the car passed the current maneuver's point
     self.maneuver_id = 0
-    self.pins: dict[int, tuple[float, float]] = {}  # the odometer readings of each maneuver's turn point, (nearest, farthest)
+    self.pins: dict[int, tuple[float, float, float]] = {}  # the odometer readings of each maneuver's turn point, (nearest, farthest), and its turn speed
+    self.turn_speed = NAV_TURN_SPEED  # m/s for the current maneuver
     self.turned = 0.  # deg the car turned toward the current turn's side since it came close to it
     # the maneuver whose turn desire last went out, and the frame it did: the model has that turn, whatever reset() forgets
     self.pulsed_maneuver: int | None = None
@@ -903,6 +905,9 @@ class NavDesireController:
     if side != self.stale_blinker:
       self.stale_blinker = None
     turn = self.tracker.turn()
+    # a turn across the road is wider, so the driver signaling for it gets it a bit faster; a sharp or automatic one doesn't
+    wide = turn is not None and turn == nav.right_hand_traffic and self.tracker.maneuver[1] in ('left', 'right') and not self.auto_enabled
+    self.turn_speed = NAV_TURN_FAR_SPEED if wide else NAV_TURN_SPEED
     pending = (self.turn_enabled or self.auto_enabled) and turn is not None and not self.tracker.passed and self.gap <= NAV_INSTRUCTION_GRACE
 
     # automatic turn lanes: the curb lane the car was confirmed in on the near side, and a turn lane opening beside it on the
@@ -1025,7 +1030,7 @@ class NavDesireController:
                           and (self.frame - self.exit_edge_frame) * DT_MDL < EXIT_PULSE_MEMORY)
 
   def _time_to_steer(self, nav: NavInputs, distance: float, v_ego: float, to: float = NAV_TURN_STEER_DISTANCE) -> float:
-    return time_to_steer(distance, v_ego, nav.long_active and self.slowing, to)
+    return time_to_steer(distance, v_ego, nav.long_active and self.slowing, to, self.turn_speed)
 
   def _crawl_room(self, nav: NavInputs, left: bool) -> float:
     """m before the maneuver point a car at a crawl needs to start the turn from: a near side turn needs to start short of
@@ -1056,10 +1061,10 @@ class NavDesireController:
         return False
       if not nav.long_active:
         return v <= min(max_speed, stock_speed)
-      if v > NAV_TURN_SPEED + NAV_TURN_REACH_MARGIN and nav.accel > NAV_TURN_START_ACCEL:
+      if v > self.turn_speed + NAV_TURN_REACH_MARGIN and nav.accel > NAV_TURN_START_ACCEL:
         return False
       braking = distance - NAV_TURN_STEER_DISTANCE - NAV_TURN_LAG * v
-      return v <= min(max_speed, math.sqrt(NAV_TURN_SPEED ** 2 + 2 * NAV_TURN_REACH_DECEL * braking) + NAV_TURN_REACH_MARGIN)
+      return v <= min(max_speed, math.sqrt(self.turn_speed ** 2 + 2 * NAV_TURN_REACH_DECEL * braking) + NAV_TURN_REACH_MARGIN)
     # the speed the car still gains while plannerd eases its acceleration out, through the actuators' delay and lag
     accel = max(nav.accel, 0.) if nav.long_active else 0.
     v_peak = v_ego + accel * (NAV_TURN_LAG + max(nav.long_delay, 0.)) + accel ** 2 / (2 * NAV_TURN_JERK)
@@ -1311,8 +1316,8 @@ class NavDesireController:
     """Pin the current maneuver's point on the odometer, at the nearest and the farthest it has been: a distance pulled in
     and taken back again brings the slowdown forward, but cannot end the turn speed early."""
     point = self.odometer + max(self.tracker.distance, 0.)
-    nearest, farthest = self.pins.get(self.maneuver_id, (math.inf, -math.inf))
-    self.pins[self.maneuver_id] = (min(nearest, point), max(farthest, point))
+    nearest, farthest, _ = self.pins.get(self.maneuver_id, (math.inf, -math.inf, 0.))
+    self.pins[self.maneuver_id] = (min(nearest, point), max(farthest, point), self.turn_speed)
 
   def _update_speed_limit(self, carstate, pending: bool, turn: bool | None) -> None:
     # the route turn's slowdown: a started turn's until the car passes it, whatever the route gap, else every turn's with
@@ -1332,9 +1337,9 @@ class NavDesireController:
       self._pin()
     # every pinned turn point keeps its profile from the nearest it has been, and turn speed to NAV_TURN_HOLD past the
     # farthest, even once navd moved on
-    limits = [turn_speed_limit(nearest - self.odometer) for nearest, _ in self.pins.values()]
+    limits = [turn_speed_limit(nearest - self.odometer, turn_speed) for nearest, _, turn_speed in self.pins.values()]
     if self.slowing:
-      limits.append(turn_speed_limit(self.tracker.distance))
+      limits.append(turn_speed_limit(self.tracker.distance, self.turn_speed))
     limit = min(limits, default=math.inf)
     self.speed_limit = limit if math.isfinite(limit) else 0.
 

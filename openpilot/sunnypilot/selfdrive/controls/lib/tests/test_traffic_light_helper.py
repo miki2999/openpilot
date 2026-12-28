@@ -221,9 +221,22 @@ class TestCloserStop(TestTrafficLightHelper):
     assert closer < early - 0.4 and closer > 4.0, (early, closer)
 
   def test_only_for_this_line(self):
-    # already at the line, stopping for something well before it, a car ahead, another light, a blinker
-    for kwargs in ({"model_stops_at": 4.5}, {"model_stops_at": 12.}, {"lead": (6., 0.)}, {"color": GREEN}, {"leftBlinker": True}, {"long_active": False}):
+    # already at the line, stopping for something well before it, a car ahead, another light
+    for kwargs in ({"model_stops_at": 4.5}, {"model_stops_at": 12.}, {"lead": (6., 0.)}, {"color": GREEN}, {"long_active": False}):
       assert abs(self.stop(**kwargs) - self.stop(**kwargs | {"closer": False})) < 0.05, kwargs
+
+  def test_with_the_blinker_on(self):
+    # waiting in a turn lane
+    for side in ("leftBlinker", "rightBlinker"):
+      assert abs(self.stop(**{side: True}) - self.stop()) < 0.05, side
+
+  def test_not_after_the_gas(self):
+    self.stop()
+    self.start(closer=True)
+    self.step(gasPressed=True, distance=20., v=6.)
+    for _ in range(40):
+      self.step(distance=10., v=3.5, accel=-1.2)
+      assert self.helper.stretch_stop(-1.2) == -1.2
 
   def test_a_wrong_distance_adds_two_meters_at_most(self):
     for reported in (1., 2., 3., 5.):

@@ -77,6 +77,7 @@ class TrafficLightHelper:
     self._last_distance = -1.0
     self._reset_stop()
     self._stop_cancelled = False
+    self._gas_used = False  # at this light
     self._reset_closer()
 
   def _reset_closer(self) -> None:
@@ -123,6 +124,7 @@ class TrafficLightHelper:
       self._alerted = False
     if self.color not in (RED, YELLOW):
       self._stop_cancelled = False
+      self._gas_used = False
 
   def _update_alert(self, v_ego: float, decel: float, allowed: bool) -> None:
     overshoots = v_ego ** 2 / (2 * max(decel, 0.1)) > self.distance + OVERSHOOT
@@ -158,7 +160,7 @@ class TrafficLightHelper:
   def _update_closer(self, v_ego: float, model_accel: float, allowed: bool) -> None:
     left = self.distance - STOP_DISTANCE
     if not self.closer_enabled or not allowed or self.color != RED or self._red_time < STOP_RED_TIME or self._lost_time > 0.0 or \
-       self._stop_cancelled or left <= 0.0 or v_ego < 0.3:
+       self._gas_used or left <= 0.0 or v_ego < 0.3:
       self._reset_closer()
       return
 
@@ -191,12 +193,14 @@ class TrafficLightHelper:
 
     model_accel = sm['modelV2'].action.desiredAcceleration
     blinker = CS.leftBlinker or CS.rightBlinker
+    self._gas_used |= CS.gasPressed
     self._update_stop(CS.vEgo, model_accel, plan_accel, sm['carControl'].longActive, CS.gasPressed or (blinker and not self.stopping))
 
     lead = sm['radarState'].leadOne
     lead_before_line = lead.present and lead.dRel < self.distance
     clear = not lead.present or lead.dRel > self.distance + JUMP
-    self._update_closer(CS.vEgo, model_accel, sm['carControl'].longActive and clear and not (CS.gasPressed or CS.brakePressed or blinker))
+    # with a blinker on too, in a turn lane say: the model is already stopping just short of this very line
+    self._update_closer(CS.vEgo, model_accel, sm['carControl'].longActive and clear and not (CS.gasPressed or CS.brakePressed))
 
     # whichever is braking harder: the car now, what the model asks for, or the stop
     decel = -min(CS.aEgo, model_accel, self.accel or 0.0)

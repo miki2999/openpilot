@@ -28,7 +28,8 @@ from openpilot.sunnypilot.selfdrive.controls.lib.auto_lane_change import AutoLan
 from openpilot.sunnypilot.selfdrive.controls.lib.nav_desire import EXIT_LANE_TIME, EXIT_PULSE_MEMORY, EXIT_REFRESH_LEAD, \
   EXIT_REFRESH_TIME, EXIT_SEEN_TIME, EXIT_START_LEAD, NAV_KEEP_DISTANCE_V, NAV_KEEP_SPEED_BP, exit_lanes
 from openpilot.sunnypilot.selfdrive.controls.lib.nav_desire import NAV_AGREE_DISTANCE, NAV_INSTRUCTION_GRACE, NAV_INSTRUCTION_MAX_AGE, \
-  NAV_MAX_PULL_IN, NAV_NEAR_DISTANCE, NAV_PUSH_DEADBAND, NAV_RESEED_DISTANCE, NAV_TURN_CRAWL_SPEED, NAV_TURN_DECEL, NAV_TURN_HOLD, NAV_TURN_LINED_UP, \
+  NAV_MAX_PULL_IN, NAV_NEAR_DISTANCE, NAV_PUSH_DEADBAND, NAV_RESEED_DISTANCE, NAV_TURN_CRAWL_SPEED, NAV_TURN_DECEL, NAV_TURN_FAR_SPEED, NAV_TURN_HOLD, \
+  NAV_TURN_LINED_UP, \
   NAV_TURN_MARGIN, NAV_TURN_MEMORY, NAV_TURN_MAX_DECEL, NAV_TURN_NEAR_CRAWL_DISTANCE, NAV_TURN_REPULSE_TIME, NAV_TURN_SPEED, NAV_TURN_STEER_DISTANCE, \
   NAV_TURN_STOCK_FAR_SPEED, NAV_TURN_STOCK_NEAR_SPEED, NAV_TURN_TRIGGER_TIME, OUTER_LANE_TIME, ManeuverTracker, NavDesireController, NavInputs, \
   active_lane, fresh_nav_instruction, nav_inputs, normalize_direction, outer_lanes, time_to_steer, turn_speed_limit
@@ -180,7 +181,7 @@ def closed_loop(target, start, v_set, seconds, inputs=auto_nav, carstate=None, l
     if model_speed is not None:
       wanted.append(float(np.clip(model_speed(distance) - v, -2., accel_max)))
     if nav_now.long_active and c.speed_limit > 0.:
-      decel = NAV_TURN_DECEL if c.speed_limit > NAV_TURN_SPEED else 0.
+      decel = 0. if min(abs(c.speed_limit - NAV_TURN_FAR_SPEED), abs(c.speed_limit - NAV_TURN_SPEED)) < 1e-3 else NAV_TURN_DECEL
       wanted.append(max(float(np.clip(c.speed_limit - v - decel, -NAV_TURN_MAX_DECEL, accel_max)), a_plan - 1.5 * DT_MDL))
     a_plan = min(wanted) if driver is None else a  # on the gas, the planner starts again from the car's acceleration
     commands = [*commands[1:], driver if driver is not None else a_plan]
@@ -1451,6 +1452,32 @@ class TestNavSpeedLimit(OpenpilotTestCase):
     signaled = drive_limits(c, 185., 15., 1., inputs=nav, carstate=car(vEgo=15., rightBlinker=True))  # within 15 m + 12 s
     assert all(math.isclose(limit, turn_speed_limit(distance), rel_tol=1e-3) for limit, distance in signaled)
 
+  def test_far_side_turn_speed(self):
+    # only a plain turn across the road that the driver signals for is a bit faster, the same through the whole turn
+    for direction, blinker, auto, speed in (('left', 'leftBlinker', False, NAV_TURN_FAR_SPEED), ('sharp left', 'leftBlinker', False, NAV_TURN_SPEED),
+                                            ('right', 'rightBlinker', False, NAV_TURN_SPEED), ('left', 'leftBlinker', True, NAV_TURN_SPEED)):
+      c = controller(auto=auto)
+      frames = drive_limits(c, 60., 5., 15., inputs=nav, modifier=direction, carstate=car(vEgo=5., **{blinker: True}))
+      far = [(limit, d) for limit, d in frames if d > NAV_TURN_MARGIN and limit > 0.]
+      assert far and all(math.isclose(limit, turn_speed_limit(d, speed), rel_tol=1e-3) for limit, d in far), direction
+      near = [limit for limit, d in frames if -NAV_TURN_HOLD + 1. < d < NAV_TURN_MARGIN - 1.]
+      assert near and all(math.isclose(limit, speed, rel_tol=1e-3) for limit in near), (direction, auto, near[:3])
+
+  def test_far_side_turn_keeps_its_speed_past_the_corner(self):
+    # navd moves on to a right turn just past the corner: the left turn's speed still holds until the car is through it
+    c = controller()
+    signal = car(vEgo=5., leftBlinker=True)
+    drive_limits(c, 30., 5., 6.4, inputs=nav, modifier='left', carstate=signal, position=1100.)
+    moved_on = drive_limits(c, 190., 5., 1., inputs=nav, modifier='right', position=900.)
+    assert all(math.isclose(limit, NAV_TURN_FAR_SPEED, rel_tol=1e-3) for limit, _ in moved_on), moved_on[:3]
+
+  def test_far_side_turn_starts_with_the_blinker(self):
+    c = controller()
+    frames = closed_loop(c, 150., 14., 40., modifier='left', carstate=lambda distance, v: car(vEgo=v, leftBlinker=distance < 100.))
+    assert len(pulses(frames)) == 1
+    speeds = [v for _, d, v, _ in frames if -10. < d < NAV_TURN_STEER_DISTANCE]
+    assert speeds and max(speeds) < NAV_TURN_FAR_SPEED + 0.6 and min(speeds) > NAV_TURN_FAR_SPEED - 0.6, (min(speeds), max(speeds))
+
   def test_started_turn_keeps_its_speed(self):
     c = controller(auto=True)
     drive(c, 40., 5., 3.8, inputs=auto_nav)  # the automatic turn started at 22 m
@@ -2027,7 +2054,7 @@ class TestManeuverCoverage(OpenpilotTestCase):
     # with the blinker: one turn command, slowed to turn speed by the corner
     blinker = self.drive(kind, modifier, 'blinker')
     assert (blinker.turns, blinker.slowed) == (int(turn), turn), case
-    assert abs(blinker.at_point - (NAV_TURN_SPEED if turn else 11.)) < 0.5, case
+    assert abs(blinker.at_point - ((NAV_TURN_FAR_SPEED if modifier == 'left' else NAV_TURN_SPEED) if turn else 11.)) < 0.5, case
 
     # by itself: right turns, and plain left turns, never at the end of a road; the other left turns ask for the blinker
     automatic = turn and (not left or case in AUTOMATIC_LEFT_TURNS)
@@ -2101,7 +2128,7 @@ class TestDesireHelperNavigation(OpenpilotTestCase):
       assert not any(desire in (log.Desire.laneChangeLeft, log.Desire.laneChangeRight) for desire, *_ in frames), signal_at
       edges = edge_frames(frames)
       assert len(edges) == 1 and edges[0][0] == (log.Desire.turnLeft if left else log.Desire.turnRight), signal_at
-      assert next(v for _, d, v, _ in frames if d <= NAV_TURN_STEER_DISTANCE) <= NAV_TURN_SPEED + 0.5
+      assert next(v for _, d, v, _ in frames if d <= NAV_TURN_STEER_DISTANCE) <= (NAV_TURN_FAR_SPEED if left else NAV_TURN_SPEED) + 0.5
 
   def test_far_blinker_toward_the_turn_needs_a_nudge(self):
     # at 50 mph from a middle lane, a blinker toward the route's turn 350 m before it is not yet its signal, but may be the

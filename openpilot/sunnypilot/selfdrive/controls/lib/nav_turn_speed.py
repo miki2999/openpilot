@@ -13,7 +13,7 @@ from opendbc.car.interfaces import ACCEL_MAX
 from openpilot.cereal import custom
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET
-from openpilot.sunnypilot.selfdrive.controls.lib.nav_desire import NAV_TURN_DECEL, NAV_TURN_JERK, NAV_TURN_MAX_DECEL, NAV_TURN_SPEED
+from openpilot.sunnypilot.selfdrive.controls.lib.nav_desire import NAV_TURN_DECEL, NAV_TURN_FAR_SPEED, NAV_TURN_JERK, NAV_TURN_MAX_DECEL, NAV_TURN_SPEED
 
 EventNameSP = custom.OnroadEventSP.EventName
 
@@ -54,10 +54,12 @@ class NavTurnSpeedController:
     self.v_target = limit if engaged and limit > 0. else V_CRUISE_UNSET
     self.active = self.v_target < V_CRUISE_UNSET
     a_desired = ACCEL_MAX  # without a limit
+    # the limit holds one of the two turn speeds, or is still coming down to it
+    turn_speed = NAV_TURN_FAR_SPEED if math.isclose(self.v_target, NAV_TURN_FAR_SPEED, abs_tol=1e-3) else NAV_TURN_SPEED
     if self.active:
       # follow the profile: its own deceleration plus a correction toward it. Only more braking is jerk limited, from the
       # planner's last output, so harder braking the planner had for something else never lingers here.
-      profile_decel = NAV_TURN_DECEL if self.v_target > NAV_TURN_SPEED else 0.
+      profile_decel = NAV_TURN_DECEL if self.v_target > turn_speed else 0.
       a_desired = float(np.clip(self.v_target - v_ego - profile_decel, -NAV_TURN_MAX_DECEL, ACCEL_MAX))
       self.a_target = max(a_desired, a_prev - NAV_TURN_JERK * DT_MDL)
 
@@ -68,6 +70,6 @@ class NavTurnSpeedController:
     self.free_time = self.free_time + DT_MDL if a_desired > NAV_TURN_ALERT_DECEL else 0.
     self.alerted &= self.free_time < NAV_TURN_ALERT_RESET
     moving_over = limit > 0. and bool(sm['modelDataV2SP'].navTurnLane)
-    if not self.alerted and a_desired < -NAV_TURN_ALERT_DECEL and v_ego > NAV_TURN_SPEED + NAV_TURN_ALERT_MARGIN and not moving_over:
+    if not self.alerted and a_desired < -NAV_TURN_ALERT_DECEL and v_ego > turn_speed + NAV_TURN_ALERT_MARGIN and not moving_over:
       events_sp.add(EventNameSP.navTurnSlowing)
       self.alerted = True
