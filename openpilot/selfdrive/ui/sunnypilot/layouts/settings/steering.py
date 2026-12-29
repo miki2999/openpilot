@@ -81,6 +81,13 @@ class SteeringLayout(Widget):
       description=lambda: tr("Delay before lateral control resumes after the turn signal ends."),
       label_callback=lambda delay: f'{delay} {"s"}'
     )
+    self._turn_yield_toggle = toggle_item_sp(
+      param="TurnYield",
+      title=lambda: tr("Follow My Hands in Turns (Alpha)"),
+      description=lambda: tr("In a slow, tight turn openpilot sometimes steers more than the road needs. When you hold the wheel back, " +
+           "this makes it follow the turn you hold, instead of pulling again as soon as you let go. Steering stays " +
+           "on."),
+    )
     self._torque_control_toggle = toggle_item_sp(
       param="EnforceTorqueControl",
       title=lambda: tr("Enforce Torque Lateral Control"),
@@ -106,6 +113,8 @@ class SteeringLayout(Widget):
       self._blinker_control_toggle,
       self._blinker_control_options,
       self._blinker_reengage_delay,
+      LineSeparatorSP(40),
+      self._turn_yield_toggle,
       LineSeparatorSP(40),
       self._torque_control_toggle,
       self._torque_customization_button,

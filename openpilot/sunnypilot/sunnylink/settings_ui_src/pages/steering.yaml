@@ -88,6 +88,10 @@ sections:
       - type: param
         key: BlinkerPauseLateralControl
         equals: true
+  - key: TurnYield
+    widget: toggle
+    title: Follow My Hands in Turns (Alpha)
+    description: In a slow, tight turn openpilot sometimes steers more than the road needs. When you hold the wheel back, this makes it follow the turn you hold, instead of pulling again as soon as you let go. Steering stays on.
 - id: torque
   title: Torque Control
   description: Steering torque tuning and lateral control method

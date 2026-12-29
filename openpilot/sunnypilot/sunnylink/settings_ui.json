@@ -199,6 +199,12 @@
                   ]
                 }
               ]
+            },
+            {
+              "key": "TurnYield",
+              "widget": "toggle",
+              "title": "Follow My Hands in Turns (Alpha)",
+              "description": "In a slow, tight turn openpilot sometimes steers more than the road needs. When you hold the wheel back, this makes it follow the turn you hold, instead of pulling again as soon as you let go. Steering stays on."
             }
           ]
         },
@@ -1676,7 +1682,13 @@
               "key": "RedLightStop",
               "widget": "toggle",
               "title": "Red Light Stop (Alpha)",
-              "description": "Brakes for a red or yellow light the model is already slowing for, when it would stop too far or is braking too late, using the distance the car reports. Needs Car Traffic Light and openpilot longitudinal control. It never speeds the car up, and pressing the gas cancels it. It does not catch every light. It is the driver's responsibility to observe their environment and brake when needed."
+              "description": "Brakes for a red or yellow light the model is already slowing for, when it would stop too far or is braking too late, using the distance the car reports. Needs Car Traffic Light and openpilot longitudinal control. It never speeds the car up, and pressing the gas cancels it. After a short gas from a standstill the car only moves up to the line. It does not catch every light. It is the driver's responsibility to observe their environment and brake when needed."
+            },
+            {
+              "key": "GreenLightStart",
+              "widget": "toggle",
+              "title": "Start on Green (Alpha)",
+              "description": "Starts when the light you are first at turns green, as the car reports it, and the model also sees a way ahead. Without it the model may wait for several seconds. Not with the blinker on or a car ahead. It does not check for crossing traffic or pedestrians. Needs Car Traffic Light and openpilot longitudinal control. It is the driver's responsibility to observe their environment and brake when needed."
             },
             {
               "key": "RedLightStopCloser",

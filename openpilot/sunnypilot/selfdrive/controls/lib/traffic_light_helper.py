@@ -12,7 +12,7 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 
-NONE, RED, YELLOW = 0, 1, 3
+NONE, RED, GREEN, YELLOW = 0, 1, 2, 3
 
 SWITCH_TIME = 0.3  # s, a new color has to last this long
 HOLD_TIME = 1.0  # s, the car drops the light for a moment now and then
@@ -49,16 +49,36 @@ CLOSER_MAX_DECEL = 2.0  # m/s^2, to finish the stop
 CLOSER_MODEL_GOES = 0.3  # m/s^2, the model drives off: it isn't our light, or it's green by now
 CLOSER_HARD_BRAKE = [-3.5, -2.5]  # m/s^2, the model braking this hard sees something else: no relief, all of it
 
+# A short gas at a red light, from a standstill, is the driver moving up to the line, not driving through
+NUDGE_MAX_SPEED = 1.0  # m/s, the gas has to start from about a standstill
+NUDGE_MAX_TIME = 1.5  # s of gas, longer means the driver goes
+CREEP_SPEED = 1.8  # m/s
+CREEP_DECEL = 0.6  # m/s^2, to the line
+CREEP_ACCEL = 0.5  # m/s^2
+
+# Start on green
+GREEN_TIME = 0.7  # s of green
+GREEN_MODEL_X = 20.0  # m the model plans to drive in 10 s
+GREEN_MODEL_TIME = 0.5  # s it has to
+GREEN_MAX_DISTANCE = 10.0  # m, further away it's another light
+GREEN_CLEAR = 20.0  # m without a car ahead
+GREEN_ACCEL = 0.6  # m/s^2
+GREEN_DONE_SPEED = 2.0  # m/s, from here on the model drives
+
 
 class TrafficLightHelper:
   """Shows the traffic light the car reports (CarStateSP) and warns when openpilot isn't braking enough to stop at the line.
   With RedLightStop it also brakes harder when the model is already slowing for a red light but would stop too far. It never
   speeds the car up: the reported light can belong to another lane.
+  A short gas from a standstill at a red light only moves the car up: it creeps to the line and stops there.
+  With GreenLightStart it starts by itself when the light it waited at turns green and the model sees a way ahead.
   With RedLightStopCloser the very end of the model's stop is stretched, so the car stops at the line and not well before it."""
 
   def __init__(self):
     self._params = Params()
     self.frame = -1
+    self._v_ego = 0.0
+    self._gas_prev = self._gas_new = False
     self._read_params()
     self.reset()
 
@@ -66,6 +86,7 @@ class TrafficLightHelper:
     self.enabled = self._params.get_bool("CarTrafficLight")
     self.stop_enabled = self.enabled and self._params.get_bool("RedLightStop")
     self.closer_enabled = self.enabled and self._params.get_bool("RedLightStopCloser")
+    self.green_enabled = self.enabled and self._params.get_bool("GreenLightStart")
 
   def reset(self) -> None:
     self.color = NONE
@@ -82,6 +103,12 @@ class TrafficLightHelper:
     self._reset_stop()
     self._stop_cancelled = False
     self._gas_used = False  # at this light
+    self._gas_time: float | None = None  # s of the gas that started from a standstill at a red light
+    self._creep_left: float | None = None  # m to the nearest line reported since
+    self._waited = False  # stood at this light while it was red
+    self._green_time = 0.0
+    self._way_time = 0.0
+    self.starting = False
     self._reset_closer()
 
   def _reset_closer(self) -> None:
@@ -186,10 +213,65 @@ class TrafficLightHelper:
       self._closer_floor = min(self._closer_floor, -0.5)
     self.closer_should_stop = v_ego < 0.3
 
+  def _update_creep(self, v_ego: float, gas: bool, brake: bool, engaged: bool, lead: bool) -> None:
+    """After a short gas from a standstill at a red light: to the line slowly, and stop. To the nearest line reported on the
+    way, because the car may report two in turn, one behind the other."""
+    if not self.stop_enabled or not engaged or brake or lead or self.color != RED:
+      self._gas_time = self._creep_left = None
+      return
+    if gas:
+      if self._gas_time is None and self._gas_new and v_ego < NUDGE_MAX_SPEED:
+        self._gas_time = 0.0
+      self._creep_left = None
+      if self._gas_time is not None:
+        self._gas_time += DT_MDL
+      return
+    if self._gas_time is not None and self._creep_left is None and self._gas_time <= NUDGE_MAX_TIME and self.distance < MAX_DISTANCE:
+      self._creep_left = self.distance
+    self._gas_time = None
+    if self._creep_left is not None:
+      self._creep_left = min(self._creep_left - v_ego * DT_MDL, self.distance)
+
+  @property
+  def creep_accel(self) -> float | None:
+    if self._creep_left is None:
+      return None
+    left = self._creep_left - STOP_DISTANCE
+    if left <= 0.3:
+      return -0.5 if self._v_ego < 0.5 else -min(self._v_ego ** 2 / (2 * max(left + 1.0, 0.5)) + 0.3, HOLD_MAX_DECEL)
+    target = min(CREEP_SPEED, (2 * CREEP_DECEL * left) ** 0.5)
+    return float(np.clip(target - self._v_ego, -HOLD_MAX_DECEL, CREEP_ACCEL))
+
+  @property
+  def creep_should_stop(self) -> bool:
+    return self._creep_left is not None and self._creep_left - STOP_DISTANCE <= 0.3 and self._v_ego < 0.3
+
+  def _update_green(self, v_ego: float, model_x: float, reported: int, allowed: bool) -> None:
+    """The light the car stood at turned green, the model plans to drive, and nothing stands ahead"""
+    if self.color == RED:
+      self._waited = v_ego < 0.3 and self.distance < GREEN_MAX_DISTANCE
+    if not self.green_enabled or not allowed or self.color != GREEN or not self._waited or v_ego > GREEN_DONE_SPEED:
+      if self.color != RED and (self.color != GREEN or v_ego > GREEN_DONE_SPEED):
+        self._waited = False
+      self._green_time = self._way_time = 0.0
+      self.starting = False
+      return
+    self._green_time = self._green_time + DT_MDL if reported in (NONE, GREEN) else 0.0
+    self._way_time = self._way_time + DT_MDL if model_x > GREEN_MODEL_X else 0.0
+    self.starting |= self._green_time >= GREEN_TIME and self._way_time >= GREEN_MODEL_TIME
+    # the model stopped seeing a way ahead, or another light took over: back to the model
+    self.starting &= model_x > GREEN_MODEL_X / 2 and reported in (NONE, GREEN)
+
+  def start_on_green(self, accel: float, should_stop: bool) -> tuple[float, bool]:
+    """The model's acceleration and whether it stands still, starting on green"""
+    return (max(accel, GREEN_ACCEL), False) if self.starting else (accel, should_stop)
+
   @property
   def stop_accels(self) -> list[tuple[float, bool]]:
     """The most acceleration, and whether to stop, for the stops this makes"""
     stops = [] if self.accel is None else [(self.accel, self.should_stop)]
+    if (creep := self.creep_accel) is not None:
+      stops.append((creep, self.creep_should_stop))
     return stops if self._closer_floor is None else [*stops, (self._closer_floor, self.closer_should_stop)]
 
   def stretch_stop(self, accel: float) -> float:
@@ -211,7 +293,11 @@ class TrafficLightHelper:
 
     model_accel = sm['modelV2'].action.desiredAcceleration
     blinker = CS.leftBlinker or CS.rightBlinker
-    self._gas_used |= CS.gasPressed
+    # only gas while openpilot drives: before that the driver was just driving up to the light
+    self._gas_used |= CS.gasPressed and sm['carControl'].longActive
+    self._v_ego = CS.vEgo
+    self._gas_new = CS.gasPressed and not self._gas_prev
+    self._gas_prev = CS.gasPressed
     self._update_stop(CS.vEgo, model_accel, plan_accel, sm['carControl'].longActive, CS.gasPressed or (blinker and not self.stopping))
 
     lead = sm['radarState'].leadOne
@@ -219,6 +305,12 @@ class TrafficLightHelper:
     clear = not lead.present or lead.dRel > self.distance + JUMP
     # with a blinker on too, in a turn lane say: the model is already stopping just short of this very line
     self._update_closer(CS.vEgo, model_accel, sm['carControl'].longActive and clear and not (CS.gasPressed or CS.brakePressed))
+
+    self._update_creep(CS.vEgo, CS.gasPressed, CS.brakePressed, sm['carControl'].longActive, lead_before_line)
+    if self.green_enabled:
+      model_x = sm['modelV2'].position.x
+      self._update_green(CS.vEgo, model_x[-1] if len(model_x) else 0.0, CS_SP.trafficLightColor, sm['carControl'].longActive and
+                         not (CS.gasPressed or CS.brakePressed or blinker) and not (lead.present and lead.dRel < GREEN_CLEAR))
 
     # whichever is braking harder: the car now, what the model asks for, or the stop
     decel = -min(CS.aEgo, model_accel, self.accel or 0.0)

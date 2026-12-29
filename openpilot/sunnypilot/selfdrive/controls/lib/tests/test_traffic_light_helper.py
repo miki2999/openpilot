@@ -17,7 +17,8 @@ NONE, RED, GREEN, YELLOW = 0, 1, 2, 3
 class TestTrafficLightHelper(OpenpilotTestCase):
   STOP = False
 
-  def start(self, enabled=True, stop=None, closer=False):
+  def start(self, enabled=True, stop=None, closer=False, green=False):
+    Params().put_bool("GreenLightStart", green, block=True)
     Params().put_bool("CarTrafficLight", enabled, block=True)
     Params().put_bool("RedLightStop", self.STOP if stop is None else stop, block=True)
     Params().put_bool("RedLightStopCloser", closer, block=True)
@@ -27,12 +28,12 @@ class TestTrafficLightHelper(OpenpilotTestCase):
   def setup_method(self):
     self.start()
 
-  def step(self, color=RED, distance=40., v=13., accel=0., long_active=True, lead=None, **car_state):
+  def step(self, color=RED, distance=40., v=13., accel=0., long_active=True, lead=None, plan=0., **car_state):
     CS = {"vEgo": v, "aEgo": accel, "gasPressed": False, "brakePressed": False, "leftBlinker": False, "rightBlinker": False} | car_state
     sm = {"carState": SimpleNamespace(**CS), "carControl": SimpleNamespace(longActive=long_active),
           "carStateSP": SimpleNamespace(trafficLightColor=color, stopLineDistance=distance),
           "radarState": SimpleNamespace(leadOne=SimpleNamespace(present=lead is not None, dRel=lead[0] if lead else 0., vLead=lead[1] if lead else 0.)),
-          "modelV2": SimpleNamespace(action=SimpleNamespace(desiredAcceleration=accel))}
+          "modelV2": SimpleNamespace(action=SimpleNamespace(desiredAcceleration=accel), position=SimpleNamespace(x=[0., plan]))}
     self.helper.update(sm, SimpleNamespace(add=self.events.append), accel)
 
   def approach(self, distance=60., v=13., accel=0., **kwargs):
@@ -294,3 +295,104 @@ class TestCloserStop(TestTrafficLightHelper):
   def test_a_wrong_distance_adds_three_meters_at_most(self):
     for reported in (1., 2., 3., 5.):
       assert self.stop(reported=reported) > self.stop(closer=False) - 3.2, reported
+
+
+class TestCreep(TestTrafficLightHelper):
+  """A short gas at a red light moves the car up to the line, 00:04 on 29.12."""
+  STOP = True
+
+  def creep(self, gas=0.8, line=30., reported=lambda left, t: left, color=lambda t: RED, seconds=30., model=0.8, **kwargs):
+    """Standing at a red light, the driver gives gas for a moment, the model wants to drive off. Returns (v, left) at the end and the top speed"""
+    v, left, top = 0., line, 0.
+    for _ in range(40):
+      self.step(distance=line, v=0., accel=-0.1)
+    for i in range(int(seconds / DT_MDL)):
+      t = i * DT_MDL
+      pressed = t < gas
+      self.step(distance=max(round(reported(left, t)), 0.), color=color(t), v=v, accel=model, gasPressed=pressed, **kwargs)
+      a = 1.5 if pressed else min([model, *(a for a, _ in self.helper.stop_accels)])
+      if not pressed and any(stop for _, stop in self.helper.stop_accels):
+        a = min(a, -0.5)
+      v = max(v + a * DT_MDL, 0.)
+      left -= v * DT_MDL
+      top = max(top, v)
+    return v, left, top
+
+  def test_short_gas_creeps_to_the_line_and_stops(self):
+    for line in (10., 18., 37.):
+      self.start()
+      v, left, top = self.creep(line=line)
+      assert v == 0. and 3. < left < 5.5 and top < 2.2, (line, v, left, top)
+
+  def test_stops_at_the_nearer_of_two_lines(self):
+    # the car reports 37 m, then 18, then 37 again
+    v, left, _ = self.creep(line=37., reported=lambda left, t: left - 19. if 2. < t < 3. or 5. < t < 5.5 else left)
+    assert v == 0. and 22. < left < 25., left
+
+  def test_long_gas_drives_through(self):
+    assert self.creep(gas=2.5, seconds=8.)[2] > 5.
+
+  def test_green_ends_it(self):
+    assert self.creep(color=lambda t: RED if t < 4. else GREEN, seconds=12.)[2] > 4.
+
+  def test_not_behind_a_car(self):
+    assert self.creep(lead=(8., 2.), seconds=6.)[2] > 4.
+
+  def test_gas_on_the_move_is_not_a_nudge(self):
+    for _ in range(40):
+      self.step(distance=40., v=8.)
+    self.step(distance=40., v=8., gasPressed=True)
+    self.step(distance=40., v=8.)
+    assert self.helper.creep_accel is None
+
+  def test_off_without_red_light_stop(self):
+    self.start(stop=False)
+    assert self.creep(seconds=8.)[2] > 4.
+
+  def test_gas_before_engaging_keeps_the_closer_stop(self):
+    self.start(closer=True)
+    for _ in range(20):
+      self.step(distance=30., v=6., gasPressed=True, long_active=False)
+    self.step(distance=28., v=6.)
+    assert not self.helper._gas_used
+
+
+class TestStartOnGreen(TestTrafficLightHelper):
+  def setup_method(self):
+    self.start(green=True)
+
+  def wait(self, color=GREEN, plan=40., distance=4., seconds=2., red=3., **kwargs):
+    """Stand at a red light, then: returns when the car starts, in s, or None"""
+    for _ in range(int(red / DT_MDL)):
+      self.step(distance=distance, v=0., accel=-0.1, plan=3.)
+    for i in range(int(seconds / DT_MDL)):
+      self.step(color=color, distance=distance, v=0., accel=-0.05, plan=plan(i * DT_MDL) if callable(plan) else plan, **kwargs)
+      if self.helper.starting:
+        assert self.helper.start_on_green(-0.05, True) == (0.6, False)
+        return i * DT_MDL
+    assert self.helper.start_on_green(-0.05, True) == (-0.05, True)
+    return None
+
+  def test_starts(self):
+    t = self.wait()
+    assert t is not None and 0.6 < t < 1.3
+
+  def test_stays(self):
+    for kwargs in ({"plan": 5.}, {"color": RED}, {"color": YELLOW}, {"color": NONE}, {"lead": (6., 0.)}, {"rightBlinker": True}, {"brakePressed": True},
+                   {"long_active": False}, {"distance": 40.}, {"red": 0.}):
+      self.start(green=True)
+      assert self.wait(**kwargs) is None, kwargs
+
+  def test_stops_again_when_the_way_closes(self):
+    assert self.wait() is not None
+    self.step(color=GREEN, distance=4., v=0.5, plan=5.)
+    assert not self.helper.starting
+
+  def test_model_takes_over(self):
+    assert self.wait() is not None
+    self.step(color=GREEN, distance=2., v=2.5, accel=1., plan=60.)
+    assert not self.helper.starting
+
+  def test_off_by_default(self):
+    self.start()
+    assert self.wait() is None

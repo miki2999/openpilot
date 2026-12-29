@@ -129,6 +129,9 @@ class LongitudinalPlannerSP:
     accel = self.open_road_pace.update(sm, accel, curve_offset, self.traffic_light_helper.color)
     return self.traffic_light_helper.stretch_stop(accel)
 
+  def start_on_green(self, accel: float, should_stop: bool) -> tuple[float, bool]:
+    return self.traffic_light_helper.start_on_green(accel, should_stop)
+
   def red_light_candidates(self) -> list[tuple[float, bool]]:
     return self.traffic_light_helper.stop_accels
 
