@@ -33,6 +33,7 @@ from openpilot.selfdrive.navigation.helpers import PHONE_MAX_DELAY, fix_delay, l
 from openpilot.sunnypilot.navd.helpers import Coordinate
 from openpilot.sunnypilot.navd.israel import LATITUDES, LONGITUDES, in_israel
 from openpilot.sunnypilot.navd.navpage import page
+from openpilot.sunnypilot.navd.navupdate import ERRORS_HE as UPDATE_ERRORS_HE, NavUpdate
 
 PORT = 8082
 WIFI_INTERFACE = 'wlan0'  # the comma's Wi-Fi, also its hotspot's; its cellular link is another interface
@@ -384,7 +385,7 @@ def wifi_address() -> str | None:
 
 def serves(local_address: str) -> bool:
   """Whether to answer a connection that came in at this address of the device: from the device itself or over its Wi-Fi,
-  never over its cellular link, where anyone on the carrier's network may reach it. The page has no password. A machine
+  never over its cellular link, where anyone on the carrier's network may reach it. The page has no password, but for updates. A machine
   without Wi-Fi, such as a PC, answers on every address."""
   if local_address == LOOPBACK:
     return True
@@ -728,6 +729,7 @@ class NavWeb:
     self.position: tuple[float, float] | None = None  # (latitude, longitude)
     self.instruction: dict | None = None
     self.gps = GpsDetails()
+    self.updates = NavUpdate(self.params)
 
   def update(self, sm) -> None:
     source = latest_gps_source(sm)
@@ -940,16 +942,18 @@ def make_handler(navweb: NavWeb):
       finally:
         self.rfile = rfile
 
-    def send(self, status: int, body: bytes, content_type: str) -> None:
+    def send(self, status: int, body: bytes, content_type: str, headers: dict[str, str] | None = None) -> None:
       self.send_response(status)
       self.send_header('Content-Type', content_type)
       self.send_header('Content-Length', str(len(body)))
       self.send_header('Cache-Control', 'no-store')
+      for name, value in (headers or {}).items():
+        self.send_header(name, value)
       self.end_headers()
       self.wfile.write(body)
 
-    def send_json(self, status: int, payload: dict) -> None:
-      self.send(status, json.dumps(payload).encode(), 'application/json')
+    def send_json(self, status: int, payload: dict, headers: dict[str, str] | None = None) -> None:
+      self.send(status, json.dumps(payload).encode(), 'application/json', headers)
 
     def refusal(self) -> tuple[int, dict] | None:
       """The answer for a request to refuse before reading it, else None."""
@@ -972,6 +976,8 @@ def make_handler(navweb: NavWeb):
         self.send(200, PAGE.encode(), 'text/html; charset=utf-8')
       elif self.path == '/api/state':
         self.send_json(200, navweb.state())
+      elif self.path == '/api/update':
+        self.send_json(*navweb.updates.get(self.headers.get('Cookie')))
       else:
         self.send_json(404, {'error': 'Not found'})
 
@@ -988,10 +994,14 @@ def make_handler(navweb: NavWeb):
         return self.send_json(400, {'error': 'Invalid Content-Length'})
       if len(length) > 9 or int(length) > MAX_BODY:  # int() also rejects thousands of digits
         return self.send_json(413, {'error': 'Request too large'})
-      if self.path not in routes:
+      if self.path not in routes and self.path not in navweb.updates.routes and self.path != '/api/pair':
         return self.send_json(404, {'error': 'Not found'})
       try:
         body = json.loads(self.rfile.read(int(length)) or b'{}')
+        if self.path == '/api/pair':
+          return self.send_json(*navweb.updates.pair(body if isinstance(body, dict) else {}))
+        if self.path in navweb.updates.routes:
+          return self.send_json(*navweb.updates.post(self.path, self.headers.get('Cookie')))
         status, payload = routes[self.path](body if isinstance(body, dict) else {})
       except requests.RequestException as e:
         # requests exceptions contain the URL, and with it the access token; keep it out of logs
@@ -1055,7 +1065,7 @@ class Server(ThreadingHTTPServer):
       super().handle_error(request, client_address)
 
 
-PAGE = page(ERRORS_HE)
+PAGE = page(ERRORS_HE | UPDATE_ERRORS_HE)
 
 
 def main():

@@ -9,6 +9,7 @@ import time
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.nav_page_dialog import NavPageDialog
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.sunnypilot.navd.navupdate import new_page_code, page_code
 from openpilot.sunnypilot.navd.navweb import PORT, wifi_address
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr
@@ -48,7 +49,15 @@ class NavigationLayout(Widget):
       self._address_time = now
     return self._address if self._nav_on() else tr("Off")
 
+  def _page_code(self) -> str:
+    return page_code(self._params) if self._nav_on() else tr("Off")
+
   def _initialize_items(self):
+    code_item = button_item_sp(lambda: tr("Phone Page Code"), lambda: tr("NEW CODE"),
+                               lambda: tr("To update the software from the phone page, enter this code there, once in every browser. " +
+                                          "Only while the car is parked. A new code signs out every browser."),
+                               callback=lambda: new_page_code(self._params), enabled=self._nav_on)
+    code_item.action_item.set_value(self._page_code)
     return [
       toggle_item_sp(tr("Navigation (Alpha)"),
                      tr("Plans a route to a destination you set from your phone. Needs internet and your own free Mapbox token. " +
@@ -58,6 +67,7 @@ class NavigationLayout(Widget):
                 tr("Open this address on a phone on the same Wi-Fi or hotspot to set the destination and the Mapbox token.")),
       button_item_sp(lambda: tr("Open on Phone"), lambda: tr("QR CODE"), lambda: tr("Shows a QR code to scan with the phone's camera."),
                      callback=lambda: gui_app.push_widget(NavPageDialog(page_url)), enabled=self._nav_on),
+      code_item,
       toggle_item_sp(tr("Route Card"),
                      tr("Shows the route's next turn on the driving screen: a small card, and a full one with the street and lanes near the turn. " +
                         "It doesn't change how the car drives."),

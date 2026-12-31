@@ -62,6 +62,10 @@ TEMPLATE = """<!doctype html>
   details input { flex: 1; min-width: 0; padding: 12px; border-radius: 10px; border: 1px solid var(--line); font-size: 16px; background: var(--bg);
                   direction: ltr; text-align: left; }
   details form button { background: var(--accent); color: #04140a; }
+  .update { display: grid; gap: 10px; padding-bottom: 14px; overflow-wrap: anywhere; }
+  .update button { background: var(--accent); color: #04140a; }
+  .update button:disabled { opacity: .4; cursor: default; }
+  #pair-help { padding-bottom: 14px; }
   .gps { direction: ltr; text-align: left; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; padding-bottom: 14px; }
 </style>
 </head>
@@ -95,6 +99,17 @@ TEMPLATE = """<!doctype html>
     <div class="muted" id="token-state"></div>
     <form id="token-form"><input id="token" placeholder="pk.…" autocomplete="off" autocapitalize="off" aria-label="Mapbox token"><button>שמור</button></form>
     <div class="gps"><strong>GPS details</strong><div id="gps-details"></div></div>
+  </details>
+  <details id="updates">
+    <summary>עדכון תוכנה</summary>
+    <form id="pair-form" hidden><input id="code" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="הקוד מהמכשיר"
+          aria-label="הקוד מהמכשיר"><button>חבר</button></form>
+    <div class="muted" id="pair-help" hidden>הקוד מופיע במכשיר: Settings, Navigation, Phone Page Code. צריך אותו פעם אחת בכל דפדפן.</div>
+    <div class="update" id="update" hidden>
+      <div>מותקן: <bdi id="update-version"></bdi></div>
+      <div id="update-status" role="status"></div>
+      <button id="update-button"></button>
+    </div>
   </details>
 </main>
 <script>
@@ -282,6 +297,52 @@ $('token-form').addEventListener('submit', async (event) => {
   if ($('token').value.trim() && await act('/api/token', {token: $('token').value})) $('token').value = '';
 });
 document.addEventListener('visibilitychange', refresh);
+
+const UPDATER = {'checking...': 'בודק…', 'downloading...': 'מוריד… זה יכול לקחת כמה דקות.', 'finalizing update...': 'מכין את העדכון…'};
+let updating = null;  // the state of the updates, null while unknown
+let waiting = 0;  // until when a press waits for the updater to answer it
+
+function renderUpdates(state) {
+  updating = state;
+  $('pair-form').hidden = $('pair-help').hidden = state.paired;
+  $('update').hidden = !state.paired;
+  if (!state.paired) return;
+  const busy = state.updater !== 'idle';
+  if (busy) waiting = 0;
+  $('update-version').textContent = [state.branch, state.commit].filter(Boolean).join(' ');
+  $('update-status').textContent = !state.parked ? 'אפשר לעדכן רק כשהרכב כבוי.' : busy ? (UPDATER[state.updater] || state.updater) :
+    state.ready ? `מוכן להתקנה: ${state.readyVersion}` : state.failed ? 'הבדיקה נכשלה. בדוק שהמכשיר מחובר לאינטרנט.' :
+    state.newer ? 'יש גרסה חדשה.' : 'אין גרסה חדשה.';
+  $('update-button').textContent = state.ready ? 'התקן והפעל מחדש' : state.newer ? 'הורד' : 'בדוק עדכון';
+  $('update-button').disabled = !state.parked || busy || Date.now() < waiting;
+}
+
+async function refreshUpdates() {
+  if (document.hidden || !$('updates').open) return;
+  try { renderUpdates(await call('/api/update')); } catch (e) { /* refresh() shows that the device is away */ }
+}
+
+$('updates').addEventListener('toggle', refreshUpdates);
+$('pair-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  try {
+    renderUpdates(await call('/api/pair', {code: $('code').value}));
+    showError('');
+  } catch (e) { showError(e.message); }
+  $('code').value = '';
+});
+$('update-button').addEventListener('click', async () => {
+  const action = updating.ready ? 'install' : updating.newer ? 'download' : 'check';
+  if (action === 'install' && !confirm('להתקין ולהפעיל את המכשיר מחדש? זה לוקח כמה דקות. אל תנתק אותו מהחשמל.')) return;
+  waiting = Date.now() + 10000;
+  $('update-button').disabled = true;
+  try {
+    renderUpdates(await call(`/api/update/${action}`, {}));
+    showError('');
+    if (action === 'install') $('update-status').textContent = 'המכשיר מופעל מחדש…';
+  } catch (e) { waiting = 0; showError(e.message); }
+});
+setInterval(refreshUpdates, 2000);
 
 refresh();
 setInterval(refresh, 2000);
