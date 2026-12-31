@@ -323,6 +323,14 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.MID, VisualAlert.none, AudibleAlertSP.promptSingleLow, 3.),
   },
 
+  EventNameSP.stopLineAhead: {
+    ET.WARNING: Alert(
+      "Stop Line Ahead",
+      "",
+      AlertStatus.userPrompt, AlertSize.small,
+      Priority.MID, VisualAlert.none, AudibleAlertSP.promptSingleLow, 3.),
+  },
+
   EventNameSP.laneChangeRoadEdge: {
     ET.WARNING: Alert(
       "Lane Change Unavailable: Road Edge",

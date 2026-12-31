@@ -373,6 +373,7 @@ struct OnroadEventSP @0xda96579883444c35 {
     navExit @31;
     setSpeedBack @32;
     roundaboutSlowing @33;
+    stopLineAhead @34;
   }
 }
 
@@ -475,6 +476,10 @@ struct CarStateSP @0xb86e6369214c01c8 {
   stockAccelMin @5 :Float32;  # m/s^2
   stockAccelMax @6 :Float32;  # m/s^2
   stockAccState @7 :UInt8;
+
+  # the next stop line the car's own computer knows, of any kind: 2 stop sign, 3 light, 13 roundabout, 20 and 22 junction, 0 none
+  roadControlType @9 :UInt8;
+  roadControlDistance @10 :Float32;  # m
 
   lanesBeside @8 :UInt8;  # where the car's own computer could change lanes to: 0 unknown, 1 nowhere, 2 left, 3 right, 4 both
 }
