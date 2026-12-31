@@ -176,6 +176,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"RedLightStop", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"SetSpeedMemory", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"SpeedCameraAlert", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"RoadReports", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"RoadReportsAddress", {PERSISTENT | DONT_LOG, STRING}},
     {"RedLightStopCloser", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"TurnYield", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"CurbGuard", {PERSISTENT | BACKUP, BOOL, "0"}},

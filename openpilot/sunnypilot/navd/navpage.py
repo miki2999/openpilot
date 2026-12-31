@@ -115,6 +115,14 @@ TEMPLATE = """<!doctype html>
       <button id="update-button"></button>
     </div>
   </details>
+  <details id="reports">
+    <summary>דיווחים על הדרך</summary>
+    <div class="muted" id="reports-state" role="status"></div>
+    <form id="reports-form" hidden><input id="reports-address" type="url" placeholder="https://…" autocomplete="off" autocapitalize="off"
+          aria-label="כתובת הדיווחים"><button>שמור</button></form>
+    <div class="update" id="reports-remove-row" hidden><button id="reports-remove">מחק את הכתובת</button></div>
+    <div class="muted" style="padding-bottom: 14px">בזמן נסיעה נשלח לכתובת הזאת האזור שבו הרכב נוסע, ריבוע של כ-15 ק"מ, ולא המיקום המדויק.</div>
+  </details>
   <details id="drives">
     <summary>הקלטות</summary>
     <div class="muted">להורדה למחשב, כדי לבדוק נסיעה. בלי מצלמת הנהג. ההקלטות פרטיות: יש בהן מיקום ווידאו של הדרך.</div>
@@ -353,6 +361,35 @@ $('update-button').addEventListener('click', async () => {
   } catch (e) { waiting = 0; showError(e.message); }
 });
 setInterval(refreshUpdates, 2000);
+
+function renderReports(state) {
+  $('reports-form').hidden = !state.paired;
+  $('reports-remove-row').hidden = !state.paired || !state.host;
+  $('reports-state').textContent = !state.paired ? 'קודם חבר את הדפדפן, ב"עדכון תוכנה" למעלה.' : !state.host ? 'לא נשמרה כתובת.' :
+    `נשמרה כתובת (${state.host}). ` + (!state.enabled ? 'המתג Road Reports כבוי במכשיר.' : !state.live ? 'יפעל בנסיעה.' :
+    state.live.connected ? `מחובר, ${state.live.reports} דיווחים באזור.` : 'אין תשובה מהכתובת.');
+}
+
+async function refreshReports() {
+  if (document.hidden || !$('reports').open) return;
+  try { renderReports(await call('/api/reports')); } catch (e) { /* refresh() shows that the device is away */ }
+}
+
+async function saveReports(address) {
+  try {
+    renderReports(await call('/api/reports', {address}));
+    $('reports-address').value = '';
+    showError('');
+  } catch (e) { showError(e.message); }
+}
+
+$('reports').addEventListener('toggle', refreshReports);
+$('reports-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  if ($('reports-address').value.trim()) saveReports($('reports-address').value);
+});
+$('reports-remove').addEventListener('click', () => saveReports(''));
+setInterval(refreshReports, 2000);
 
 $('drives').addEventListener('toggle', async () => {
   if (!$('drives').open) return;

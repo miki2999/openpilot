@@ -375,6 +375,10 @@ struct OnroadEventSP @0xda96579883444c35 {
     roundaboutSlowing @33;
     stopLineAhead @34;
     speedCameraAhead @35;
+    policeAhead @36;
+    accidentAhead @37;
+    hazardAhead @38;
+    roadClosedAhead @39;
   }
 }
 
@@ -535,7 +539,12 @@ struct GpsLocationSP @0xcb9fd56c7057593a {
   fused @8 :Bool;  # false while passing the raw fix through
 }
 
-struct CustomReserved11 @0xc2243c65e0340384 {
+struct RoadReportsSP @0xc2243c65e0340384 {
+  alertCount @0 :UInt32;  # goes up by one with every alert
+  kind @1 :UInt8;  # of the last alert: 1 police, 2 accident, 3 hazard, 4 road closed
+  distance @2 :Float32;  # m, when it was given
+  reports @3 :UInt16;  # in the area around the car
+  connected @4 :Bool;  # the last request was answered
 }
 
 struct CustomReserved12 @0x9ccdc8676701b412 {

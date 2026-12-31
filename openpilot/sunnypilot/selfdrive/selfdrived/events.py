@@ -331,6 +331,38 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.MID, VisualAlert.none, AudibleAlertSP.promptSingleHigh, 4.),
   },
 
+  EventNameSP.policeAhead: {
+    ET.PERMANENT: Alert(
+      "Police Reported Ahead",
+      "",
+      AlertStatus.normal, AlertSize.small,
+      Priority.LOW, VisualAlert.none, AudibleAlertSP.promptSingleHigh, 4.),
+  },
+
+  EventNameSP.accidentAhead: {
+    ET.PERMANENT: Alert(
+      "Accident Reported Ahead",
+      "",
+      AlertStatus.normal, AlertSize.small,
+      Priority.LOW, VisualAlert.none, AudibleAlertSP.promptSingleHigh, 4.),
+  },
+
+  EventNameSP.hazardAhead: {
+    ET.PERMANENT: Alert(
+      "Hazard Reported Ahead",
+      "",
+      AlertStatus.normal, AlertSize.small,
+      Priority.LOW, VisualAlert.none, AudibleAlertSP.promptSingleHigh, 4.),
+  },
+
+  EventNameSP.roadClosedAhead: {
+    ET.PERMANENT: Alert(
+      "Road Closure Reported Ahead",
+      "",
+      AlertStatus.normal, AlertSize.small,
+      Priority.LOW, VisualAlert.none, AudibleAlertSP.promptSingleHigh, 4.),
+  },
+
   EventNameSP.stopLineAhead: {
     ET.WARNING: Alert(
       "Stop Line Ahead",

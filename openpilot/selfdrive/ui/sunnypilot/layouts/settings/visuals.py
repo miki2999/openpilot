@@ -79,6 +79,14 @@ class VisualsLayout(Widget):
            "mitsu.co.il/map: no internet, and nothing is sent. The list can miss a camera, or have one that isn't active."),
         None,
       ),
+      "RoadReports": (
+        lambda: tr("Road Reports (Alpha)"),
+        tr("A chime and on-screen alert for what other drivers report ahead: police, an accident, a hazard or a closed road. " +
+           "It never changes the speed. It needs internet in the car, and an address of a report service that you save on " +
+           "the phone page: none is built in. While driving, that service is asked about the area around the car, about " +
+           "15 km wide, so it knows roughly where you are. Reports can be wrong or missing."),
+        None,
+      ),
       "CarTrafficLight": (
         lambda: tr("Car Traffic Light (Alpha)"),
         tr("Shows the traffic light the car itself reports and its distance, and warns when openpilot is not braking enough " +

@@ -34,6 +34,8 @@ from openpilot.sunnypilot.navd.helpers import Coordinate
 from openpilot.sunnypilot.navd.israel import LATITUDES, LONGITUDES, in_israel
 from openpilot.sunnypilot.navd.navdrives import ERRORS_HE as DRIVES_ERRORS_HE, NO_DRIVE, ONE_AT_A_TIME, PATH as DRIVE_PATH, NavDrives, tar_size
 from openpilot.sunnypilot.navd.navpage import page
+from openpilot.sunnypilot.navd.navreports import ERRORS_HE as REPORTS_ERRORS_HE
+from openpilot.sunnypilot.navd.navreports import NavReports
 from openpilot.sunnypilot.navd.navupdate import ERRORS_HE as UPDATE_ERRORS_HE, NOT_PAIRED, NOT_PARKED, NavUpdate
 
 PORT = 8082
@@ -93,7 +95,7 @@ ERRORS_HE = {
 }
 
 GPS_SERVICES = ('gpsLocation', 'gpsLocationExternal')
-SERVICES = [*GPS_SERVICES, 'navInstruction', 'managerState', 'ubloxGnss']
+SERVICES = [*GPS_SERVICES, 'navInstruction', 'managerState', 'ubloxGnss', 'roadReportsSP']
 # Comma devices with a u-blox chip on /dev/ttyHS0 run pigeond, which talks to the chip, and ubloxd, which decodes what it
 # sends; the others run qcomgpsd, for the GPS in the Quectel modem. The manager runs them only while the car is on.
 RECEIVERS = {'u-blox': (('pigeond', 'ubloxd'), 'gpsLocationExternal'), 'Quectel modem': (('qcomgpsd',), 'gpsLocation')}
@@ -732,6 +734,7 @@ class NavWeb:
     self.gps = GpsDetails()
     self.updates = NavUpdate(self.params)
     self.drives = NavDrives(self.updates.paired, self.updates.parked)
+    self.reports = NavReports(self.params, self.updates.paired)
 
   def update(self, sm) -> None:
     source = latest_gps_source(sm)
@@ -743,6 +746,7 @@ class NavWeb:
         'distanceRemaining': instruction.distanceRemaining, 'timeRemaining': instruction.timeRemaining,
       }
       self.gps.update(sm, source)
+    self.reports.update(sm)
 
   def token(self) -> str:
     return (self.params.get("MapboxToken") or '').strip()
@@ -980,6 +984,8 @@ def make_handler(navweb: NavWeb):
         self.send_json(200, navweb.state())
       elif self.path == '/api/update':
         self.send_json(*navweb.updates.get(self.headers.get('Cookie')))
+      elif self.path == navweb.reports.PATH:
+        self.send_json(*navweb.reports.get(self.headers.get('Cookie')))
       elif self.path == '/api/drives' or DRIVE_PATH.fullmatch(self.path):
         self.send_drives()
       else:
@@ -1026,12 +1032,14 @@ def make_handler(navweb: NavWeb):
         return self.send_json(400, {'error': 'Invalid Content-Length'})
       if len(length) > 9 or int(length) > MAX_BODY:  # int() also rejects thousands of digits
         return self.send_json(413, {'error': 'Request too large'})
-      if self.path not in routes and self.path not in navweb.updates.routes and self.path != '/api/pair':
+      if self.path not in routes and self.path not in navweb.updates.routes and self.path not in ('/api/pair', navweb.reports.PATH):
         return self.send_json(404, {'error': 'Not found'})
       try:
         body = json.loads(self.rfile.read(int(length)) or b'{}')
         if self.path == '/api/pair':
           return self.send_json(*navweb.updates.pair(body if isinstance(body, dict) else {}))
+        if self.path == navweb.reports.PATH:
+          return self.send_json(*navweb.reports.post(body if isinstance(body, dict) else {}, self.headers.get('Cookie')))
         if self.path in navweb.updates.routes:
           return self.send_json(*navweb.updates.post(self.path, self.headers.get('Cookie')))
         status, payload = routes[self.path](body if isinstance(body, dict) else {})
@@ -1103,7 +1111,7 @@ class Server(ThreadingHTTPServer):
       super().handle_error(request, client_address)
 
 
-PAGE = page(ERRORS_HE | UPDATE_ERRORS_HE | DRIVES_ERRORS_HE)
+PAGE = page(ERRORS_HE | UPDATE_ERRORS_HE | DRIVES_ERRORS_HE | REPORTS_ERRORS_HE)
 
 
 def main():

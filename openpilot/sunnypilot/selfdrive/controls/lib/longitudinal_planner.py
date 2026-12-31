@@ -14,6 +14,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.closer_following import CloserF
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_alerts_helper import E2EAlertsHelper
 from openpilot.sunnypilot.selfdrive.controls.lib.nav_turn_speed import NavTurnSpeedController
 from openpilot.sunnypilot.selfdrive.controls.lib.open_road_pace import OpenRoadPace
+from openpilot.sunnypilot.selfdrive.controls.lib.road_report_alert import RoadReportAlert
 from openpilot.sunnypilot.selfdrive.controls.lib.roundabout import RoundaboutController
 from openpilot.sunnypilot.selfdrive.controls.lib.scroll_slowdown import ScrollSlowdown
 from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.smart_cruise_control import SmartCruiseControl
@@ -57,6 +58,7 @@ class LongitudinalPlannerSP:
     self.traffic_light_helper = TrafficLightHelper()
     self.stop_line_alert = StopLineAlert()
     self.speed_camera_alert = SpeedCameraAlert()
+    self.road_report_alert = RoadReportAlert()
     self.open_road_pace = OpenRoadPace()
     self.sp_mpc = mpc
     self.closer_following = CloserFollowing()
@@ -142,6 +144,7 @@ class LongitudinalPlannerSP:
     self.traffic_light_helper.update(sm, self.events_sp, self.output_a_target)
     self.stop_line_alert.update(sm, self.events_sp, self.traffic_light_helper.enabled)
     self.speed_camera_alert.update(sm, self.events_sp)
+    self.road_report_alert.update(sm, self.events_sp)
 
     set_speed_memory = sm['carStateSP'].setSpeedMemory
     if set_speed_memory > 0. and self.set_speed_memory_prev == 0.:

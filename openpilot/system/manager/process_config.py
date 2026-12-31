@@ -73,6 +73,9 @@ def navigation_web(started: bool, params: Params, CP: car.CarParams) -> bool:
   # offroad too, so a destination can be set before the drive starts
   return params.get_bool("NavigationEnabled")
 
+def road_reports(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return started and params.get_bool("RoadReports") and bool(params.get("RoadReportsAddress"))
+
 def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started
 
@@ -188,6 +191,7 @@ procs += [
 
   # navigation
   PythonProcess("navweb", "openpilot.sunnypilot.navd.navweb", navigation_web),
+  PythonProcess("reportsd", "openpilot.sunnypilot.navd.reportsd", road_reports),
 
   # mapd
   NativeProcess("mapd", Paths.mapd_root(), ["bash", "-c", f"{MAPD_PATH} > /dev/null 2>&1"], mapd_ready),

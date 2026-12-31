@@ -284,7 +284,7 @@ class TestLongitudinalControlSP(OpenpilotTestCase):
 
   def setup_method(self):
     for param in ("CloserFollowing", "OpenRoadPace", "CarTrafficLight", "RedLightStop", "RedLightStopCloser", "GreenLightStart",
-                  "RoundaboutSlowdown", "TightTurnSpeed", "ScrollSlowdown", "SpeedCameraAlert"):
+                  "RoundaboutSlowdown", "TightTurnSpeed", "ScrollSlowdown", "SpeedCameraAlert", "RoadReports"):
       Params().put_bool(param, True, block=True)
 
   @parameterized.expand(create_maneuvers(AGGRESSIVE | {"force_decel": False}) + create_adv_maneuvers(AGGRESSIVE), ids=lambda m: m.title)

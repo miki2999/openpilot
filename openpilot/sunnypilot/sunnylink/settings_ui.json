@@ -1742,6 +1742,12 @@
               "description": "A chime and on-screen alert before a speed camera that watches your direction, when you are over the limit. It works in manual driving too, and never changes the speed. The cameras are a list in the device, from mitsu.co.il/map: no internet, and nothing is sent. The list can miss a camera, or have one that isn't active."
             },
             {
+              "key": "RoadReports",
+              "widget": "toggle",
+              "title": "Road Reports (Alpha)",
+              "description": "A chime and on-screen alert for what other drivers report ahead: police, an accident, a hazard or a closed road. It never changes the speed. It needs internet in the car, and an address of a report service that you save on the phone page: none is built in. While driving, that service is asked about the area around the car, about 15 km wide, so it knows roughly where you are. Reports can be wrong or missing."
+            },
+            {
               "key": "CarTrafficLight",
               "widget": "toggle",
               "title": "Car Traffic Light (Alpha)",

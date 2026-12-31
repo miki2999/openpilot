@@ -22,11 +22,27 @@ DATA_PATH = os.path.join(os.path.dirname(__file__), "speed_cameras_il.csv")
 
 WARN_TIME = 10.0  # s before the camera
 WARN_DISTANCE = (150.0, 350.0)  # m
-MAX_ANGLE = 35.0  # deg, from the direction the camera watches
+MAX_ANGLE = 35.0  # deg, from the direction the camera watches or the report was made in
 MAX_OFFSET = 25.0  # m beside the car's way
 OFFSET_SLOPE = 0.08  # and more further ahead: roads bend
 OVER_LIMIT = 2.0 * CV.KPH_TO_MS
 MIN_SPEED = 5.0  # m/s
+
+
+def closest_ahead(points: np.ndarray, lat: float, lon: float, bearing: float, v_ego: float, reach: float) -> tuple[int, float] | None:
+  """The closest of the points (latitude, longitude, direction of travel, ...) ahead on the car's way, up to reach m, that is
+  for the car's direction, and how far it is"""
+  x = (points[:, 1] - lon) * M_PER_DEG_LON * math.cos(math.radians(lat))
+  y = (points[:, 0] - lat) * M_PER_DEG_LAT
+  sin, cos = math.sin(math.radians(bearing)), math.cos(math.radians(bearing))
+  forward = x * sin + y * cos - v_ego * GPS_DELAY
+  offset = np.abs(x * cos - y * sin)
+  angle = np.abs((points[:, 2] - bearing + 180.0) % 360.0 - 180.0)
+  found = np.flatnonzero((forward > 0.0) & (forward < reach) & (offset < MAX_OFFSET + OFFSET_SLOPE * forward) & (angle < MAX_ANGLE))
+  if len(found) == 0:
+    return None
+  first = int(found[np.argmin(forward[found])])
+  return first, float(forward[first])
 
 
 class SpeedCameraAlert:
@@ -54,17 +70,9 @@ class SpeedCameraAlert:
 
   def ahead(self, lat: float, lon: float, bearing: float, v_ego: float) -> int | None:
     """The closest camera ahead that watches this direction"""
-    cams = self._cameras
-    assert cams is not None
-    x = (cams[:, 1] - lon) * M_PER_DEG_LON * math.cos(math.radians(lat))
-    y = (cams[:, 0] - lat) * M_PER_DEG_LAT
-    sin, cos = math.sin(math.radians(bearing)), math.cos(math.radians(bearing))
-    forward = x * sin + y * cos - v_ego * GPS_DELAY
-    offset = np.abs(x * cos - y * sin)
-    angle = np.abs((cams[:, 2] - bearing + 180.0) % 360.0 - 180.0)
-    reach = float(np.clip(v_ego * WARN_TIME, *WARN_DISTANCE))
-    found = np.flatnonzero((forward > 0.0) & (forward < reach) & (offset < MAX_OFFSET + OFFSET_SLOPE * forward) & (angle < MAX_ANGLE))
-    return int(found[np.argmin(forward[found])]) if len(found) else None
+    assert self._cameras is not None
+    found = closest_ahead(self._cameras, lat, lon, bearing, v_ego, float(np.clip(v_ego * WARN_TIME, *WARN_DISTANCE)))
+    return None if found is None else found[0]
 
   def update(self, sm, events_sp) -> None:
     self._frame += 1
