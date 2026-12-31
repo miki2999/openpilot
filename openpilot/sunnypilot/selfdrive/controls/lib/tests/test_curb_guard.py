@@ -62,6 +62,13 @@ class TestCurbGuard(OpenpilotTestCase):
     assert self.run_for(edge(), seconds=2.)[-1] == 0.1  # a while after too
     assert self.run_for(edge(), seconds=3.)[-1] < 0.1
 
+  def test_a_swing_of_the_hands_is_not_steering_into_the_turn(self):
+    # 21:23 on 28.12: the driver pulls out of the turn, and the torque swings back into it now and then
+    limited = self.run_for(edge())[-1]
+    for _ in range(5):
+      assert self.run_for(edge(), torque=2., seconds=0.2).max() < limited + 0.002
+      assert self.run_for(edge(), torque=-2., seconds=0.2).max() < limited + 0.002
+
   def test_off_by_default_and_without_edges(self):
     assert not CurbGuard().enabled
     model = SimpleNamespace(frameId=1, roadEdges=[])

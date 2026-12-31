@@ -6,7 +6,7 @@ See the LICENSE.md file in the root directory for more details.
 """
 import numpy as np
 
-from openpilot.common.realtime import DT_MDL
+from openpilot.common.realtime import DT_CTRL, DT_MDL
 
 MAX_SPEED = 9.0  # m/s, only turns at an intersection
 MIN_CURVATURE = 0.05  # 1/m, a 20 m radius: it never asks for a wider turn than this
@@ -16,7 +16,8 @@ MIN_SHARE = 0.7  # of the model's turn, always left: the edge can be wrong
 SPACE = -1.5  # m
 SMOOTH_TIME = 0.5  # s
 INWARD_TORQUE = 1.0  # Nm into the turn: the driver wants it
-INWARD_TIME = 3.0  # s
+INWARD_HOLD = 0.3  # s without a break: a driver holding against the turn has swings of 0.1-0.2 s into it, up to 2.5 Nm
+INWARD_TIME = 3.0  # s the turn is the driver's after that
 
 EDGE_X = np.array([192.0 * (i / 32) ** 2 for i in range(20)])  # m, ModelConstants.X_IDXS
 CAMERA_TO_REAR_AXLE = 1.9  # m, Model 3
@@ -48,6 +49,7 @@ class CurbGuard:
     self._ahead = self._x > 0.0
     self._frame = -1
     self._limit: float | None = None
+    self._inward_time = 0.0
     self._inward_left = 0.0
 
   def _tightest(self, edge_y) -> float:
@@ -58,12 +60,13 @@ class CurbGuard:
     """Curvatures are positive to the right, driver_torque is positive to the left. Returns the curvature to steer"""
     if not self.enabled or not lat_active or v_ego > MAX_SPEED or wanted <= MIN_CURVATURE:
       self._limit = None
-      self._inward_left = 0.0
+      self._inward_time = self._inward_left = 0.0
       return wanted
 
+    self._inward_time = self._inward_time + DT_CTRL if driver_torque < -INWARD_TORQUE else 0.0
     if model.frameId != self._frame:
       self._frame = model.frameId
-      self._inward_left = INWARD_TIME if driver_torque < -INWARD_TORQUE else max(self._inward_left - DT_MDL, 0.0)
+      self._inward_left = INWARD_TIME if self._inward_time > INWARD_HOLD else max(self._inward_left - DT_MDL, 0.0)
       edges = model.roadEdges
       if len(edges) == 2 and len(edges[1].y) >= len(EDGE_X):
         tightest = self._tightest(np.asarray(edges[1].y)[:len(EDGE_X)])
