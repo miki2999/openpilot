@@ -221,6 +221,12 @@ class TestRedLightHold(OpenpilotTestCase):
   def test_leaves_other_turns_alone(self, light, car, set_lane_turn_params):
     assert self.drive(self.helper(), 3., light, **car) == log.Desire.turnLeft
 
+  def test_waits_out_the_next_lanes_green(self, set_lane_turn_params):
+    dh = self.helper()
+    for color, seconds in ((RED, 3.), (GREEN, 0.6), (RED, 1.9), (GREEN, 2.), (RED, 4.7), (GREEN, 2.8)):
+      assert self.drive(dh, seconds, (color, 4.)) == log.Desire.none, (color, seconds)
+    assert self.drive(dh, 0.5, (GREEN, 4.)) == log.Desire.turnLeft
+
   def test_a_light_first_seen_in_the_turn_does_not_take_it_back(self, set_lane_turn_params):
     dh = self.helper()
     self.drive(dh, 2., (NONE, 0.), vEgo=8., steeringAngleDeg=60.)

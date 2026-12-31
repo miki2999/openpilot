@@ -375,13 +375,44 @@ class TestStartOnGreen(TestTrafficLightHelper):
 
   def test_starts(self):
     t = self.wait()
-    assert t is not None and 0.6 < t < 1.3
+    assert t is not None and 0.9 < t < 1.6
 
   def test_stays(self):
     for kwargs in ({"plan": 5.}, {"color": RED}, {"color": YELLOW}, {"color": NONE}, {"lead": (6., 0.)}, {"rightBlinker": True}, {"brakePressed": True},
                    {"long_active": False}, {"distance": 40.}, {"red": 0.}):
       self.start(green=True)
       assert self.wait(**kwargs) is None, kwargs
+
+  def flicker(self, *colors):
+    for color, seconds in colors:
+      for _ in range(round(seconds / DT_MDL)):
+        self.step(color=color, distance=4., v=0., accel=-0.05, plan=40.)
+        assert not self.helper.starting, (color, seconds)
+
+  def test_waits_out_the_next_lanes_green(self):
+    # 16:19 on 29.12: red for the lane, green for the next one, and the car goes back and forth
+    self.flicker((RED, 0.9), (GREEN, 0.6), (RED, 1.9), (GREEN, 0.3), (RED, 0.6), (GREEN, 0.3), (RED, 13.8), (GREEN, 0.8), (RED, 3.2), (GREEN, 2.0), (RED, 4.7))
+    t = self.wait(red=0., seconds=6.)
+    assert t is not None and 2.8 < t < 3.8  # the real one, a bit later
+
+  def test_a_flicker_at_the_change_does_not_count(self):
+    self.flicker((RED, 5.), (GREEN, 0.4), (RED, 0.1))  # 00:06:27 on 29.12
+    t = self.wait(red=0.)
+    assert t is not None and t < 1.6
+
+  def test_yellow_before_red_is_a_real_light(self):
+    self.flicker((RED, 5.), (GREEN, 0.5), (YELLOW, 1.), (RED, 5.))
+    t = self.wait(red=0.)
+    assert t is not None and t < 1.6
+
+  def test_forgets_after_a_while_and_after_leaving(self):
+    self.flicker((RED, 5.), (GREEN, 0.5), (RED, 31.))
+    assert (self.wait(red=0.) or 9.) < 1.6
+    self.start(green=True)
+    self.flicker((RED, 5.), (GREEN, 0.5), (RED, 1.))
+    for _ in range(40):
+      self.step(color=NONE, distance=0., v=8.)
+    assert (self.wait() or 9.) < 1.6
 
   def test_stops_again_when_the_way_closes(self):
     assert self.wait() is not None

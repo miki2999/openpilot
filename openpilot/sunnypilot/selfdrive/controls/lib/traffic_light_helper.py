@@ -10,6 +10,7 @@ from openpilot.cereal import messaging, custom
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD
+from openpilot.sunnypilot.selfdrive.controls.lib.green_trust import GreenTrust
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 
 NONE, RED, GREEN, YELLOW = 0, 1, 2, 3
@@ -57,8 +58,7 @@ CREEP_DECEL = 0.6  # m/s^2, to the line
 CREEP_ACCEL = 0.5  # m/s^2
 
 # Start on green
-GREEN_TIME = 0.7  # s of green
-GREEN_MODEL_X = 20.0  # m the model plans to drive in 10 s
+GREEN_MODEL_X = 30.0  # m the model plans to drive in 10 s: 41 and more at real greens, up to 8 at another lane's
 GREEN_MODEL_TIME = 0.5  # s it has to
 GREEN_MAX_DISTANCE = 10.0  # m, further away it's another light
 GREEN_CLEAR = 20.0  # m without a car ahead
@@ -107,6 +107,7 @@ class TrafficLightHelper:
     self._creep_left: float | None = None  # m to the nearest line reported since
     self._waited = False  # stood at this light while it was red
     self._green_time = 0.0
+    self._green_trust = GreenTrust()
     self._way_time = 0.0
     self.starting = False
     self._reset_closer()
@@ -248,6 +249,7 @@ class TrafficLightHelper:
 
   def _update_green(self, v_ego: float, model_x: float, reported: int, allowed: bool) -> None:
     """The light the car stood at turned green, the model plans to drive, and nothing stands ahead"""
+    self._green_trust.update(reported, v_ego)
     if self.color == RED:
       self._waited = v_ego < 0.3 and self.distance < GREEN_MAX_DISTANCE
     if not self.green_enabled or not allowed or self.color != GREEN or not self._waited or v_ego > GREEN_DONE_SPEED:
@@ -258,7 +260,7 @@ class TrafficLightHelper:
       return
     self._green_time = self._green_time + DT_MDL if reported in (NONE, GREEN) else 0.0
     self._way_time = self._way_time + DT_MDL if model_x > GREEN_MODEL_X else 0.0
-    self.starting |= self._green_time >= GREEN_TIME and self._way_time >= GREEN_MODEL_TIME
+    self.starting |= self._green_time >= self._green_trust.green_time and self._way_time >= GREEN_MODEL_TIME
     # the model stopped seeing a way ahead, or another light took over: back to the model
     self.starting &= model_x > GREEN_MODEL_X / 2 and reported in (NONE, GREEN)
 

@@ -9,6 +9,7 @@ from openpilot.cereal import custom
 from openpilot.common.constants import CV
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
+from openpilot.sunnypilot.selfdrive.controls.lib.green_trust import GREEN_TIME, GreenTrust
 
 TurnDirection = custom.ModelDataV2SP.TurnDirection
 
@@ -19,7 +20,6 @@ RED_HOLD_DISTANCE = 40.0  # m the car reports to the line, further away it is th
 RED_HOLD_START_ANGLE = 30.0  # deg of steering wheel, a light first seen with more, on the move, belongs to the road the car turns into
 RED_HOLD_MAX_ANGLE = 90.0  # deg, from here on the car is in the turn
 RED_HOLD_START_TIME = 0.3  # s of red or yellow before it counts
-RED_HOLD_SWITCH_TIME = 1.0  # s another color has to last: at a red light the car reports green for up to 0.8 s now and then
 RED_HOLD_LOST_TIME = 1.0  # s, the car drops the light for a moment now and then
 RED_HOLD_GAS_TIME = 1.5  # s of gas, longer means the driver goes, and doesn't just move up to the line
 
@@ -38,6 +38,7 @@ class RedLightHold:
     self._change_time = 0.0
     self._gas_time = 0.0
     self._driver_goes = False
+    self._green_trust = GreenTrust()
 
   def update(self, light: tuple[int, float], carstate, turn_desire_out: bool) -> None:
     if self.param_read_counter % 50 == 0:
@@ -45,6 +46,7 @@ class RedLightHold:
     self.param_read_counter += 1
 
     color, distance = light
+    self._green_trust.update(color, carstate.vEgo)
     red = color in (RED, YELLOW) and distance < RED_HOLD_DISTANCE
     self._red_time = self._red_time + DT_MDL if red else 0.0
     if not self.enabled or (not red and not self.active):
@@ -63,7 +65,8 @@ class RedLightHold:
       self._change_time = 0.0
     elif self.active:
       self._change_time = 0.0 if red else self._change_time + DT_MDL
-      self.active = self._change_time < (RED_HOLD_LOST_TIME if color == NONE else RED_HOLD_SWITCH_TIME)
+      needed = RED_HOLD_LOST_TIME if color == NONE else self._green_trust.green_time if color == GREEN else GREEN_TIME
+      self.active = self._change_time < needed
     elif self._red_time >= RED_HOLD_START_TIME:
       self.active = (color == RED or not turn_desire_out) and not (moving and angle > RED_HOLD_START_ANGLE)
 
