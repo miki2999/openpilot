@@ -14,10 +14,13 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET
-from openpilot.sunnypilot.selfdrive.controls.lib.roundabout import GPS_DELAY, INSIDE, M_PER_DEG_LAT, M_PER_DEG_LON, MARGIN, MAX_DECEL, MIN_SPEED, \
-  RoundaboutController, Roundabouts, entry_speed
+from openpilot.sunnypilot.selfdrive.controls.lib.roundabout import CAR_HOLD, CAR_LINE, CAR_ROUNDABOUT, GPS_DELAY, INSIDE, \
+  M_PER_DEG_LAT, M_PER_DEG_LON, MARGIN, MAX_DECEL, MIN_SPEED, RoundaboutController, Roundabouts, entry_speed
 
 KPH = 1 / 3.6
+
+
+NOTHING = lambda left: (0, 0.)  # noqa: E731  # what the car reports ahead: kind, distance
 
 
 class SM(dict):
@@ -41,7 +44,8 @@ class TestRoundabout(OpenpilotTestCase):
   def setup_method(self):
     Params().put_bool("RoundaboutSlowdown", True, block=True)
 
-  def drive(self, v=55 * KPH, off=0., back=False, seconds=40., long=True, gas=lambda left: False, gps_speed=1., follow=True, has_fix=True):
+  def drive(self, v=55 * KPH, off=0., back=False, seconds=40., long=True, gas=lambda left: False, gps_speed=1., follow=True, has_fix=True,
+            car=NOTHING):
     """Along the road, through the middle and on: speed, distance to the circle, active, for every frame"""
     self.c = RoundaboutController(SimpleNamespace(openpilotLongitudinalControl=long))
     self.events: list[int] = []
@@ -60,7 +64,8 @@ class TestRoundabout(OpenpilotTestCase):
         fix = SimpleNamespace(latitude=lat0 + y / M_PER_DEG_LAT, longitude=lon0 + x / (M_PER_DEG_LON * math.cos(math.radians(lat0))),
                               bearingDeg=math.degrees(math.atan2(d[0], d[1])) % 360, speed=v0 * gps_speed, hasFix=has_fix)
         fix_time = n + 1
-      sm = SM({self.c.gps_service: fix})
+      kind, distance = car(total - s)
+      sm = SM({self.c.gps_service: fix, 'carStateSP': SimpleNamespace(roadControlType=kind, roadControlDistance=distance)})
       sm.logMonoTime = {self.c.gps_service: fix_time}
       left = total - s
       self.c.update(sm, True, gas(left), v, accel, events)
@@ -102,6 +107,36 @@ class TestRoundabout(OpenpilotTestCase):
     assert self.c.v_target == V_CRUISE_UNSET
     Params().remove("RoundaboutSlowdown")
     assert not self.drive(seconds=15.)[:, 2].any()
+
+  @staticmethod
+  def reported(left):
+    """As the car does it: a roundabout from far away, just a line from 25 m, nothing past it"""
+    left -= MARGIN
+    return (CAR_ROUNDABOUT, left) if left > 25. else (CAR_LINE, left) if left > 1. else (0, 0.)
+
+  def test_the_car_knows_it_without_gps(self):
+    for v in (30 * KPH, 55 * KPH, 70 * KPH):
+      o = self.drive(v, has_fix=False, car=self.reported)
+      at_line = o[np.argmin(np.abs(o[:, 1] - MARGIN))]
+      assert MIN_SPEED - 2 * KPH < at_line[0] < MIN_SPEED + 3 * KPH, v
+      assert o[:, 3].min() >= -MAX_DECEL - 1e-6
+      past = o[:, 1] < MARGIN - CAR_HOLD - 2.
+      assert past.any() and not o[past, 2].any()
+      assert self.events == [custom.OnroadEventSP.EventName.roundaboutSlowing]
+
+  def test_the_map_goes_first(self):
+    both, alone = self.drive(car=self.reported), self.drive()
+    near = alone[:, 1] > 0.
+    assert np.abs(both[near, 0].min() - alone[near, 0].min()) < 1.5 * KPH
+
+  def test_other_lines_and_short_reports_do_nothing(self):
+    for car in (lambda left: (CAR_LINE, max(left, 0.)), lambda left: (3, max(left, 0.)), lambda left: (CAR_ROUNDABOUT, left) if 100. < left < 104. else (0, 0.),
+                lambda left: (CAR_ROUNDABOUT, 60. if left % 6. < 3. else 120.)):
+      assert not self.drive(follow=False, seconds=15., has_fix=False, car=car)[:, 2].any()
+
+  def test_a_report_that_goes_away_lets_go(self):
+    o = self.drive(has_fix=False, car=lambda left: (CAR_ROUNDABOUT, left - MARGIN) if left > 90. else (0, 0.))
+    assert o[o[:, 1] > 100., 2].any() and not o[o[:, 1] < 60., 2].any()
 
   def test_far_from_israel_nothing_is_near(self):
     assert len(self.map.near(33.82, 35.49, 260.)) == 0  # Beirut's airport, where a spoofed gps often is

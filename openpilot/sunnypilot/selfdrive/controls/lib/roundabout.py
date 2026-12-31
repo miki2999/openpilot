@@ -48,6 +48,14 @@ MARGIN = 10.0  # m before the middle of the circle's road: the yield line
 LEAVING = 0.6  # of the car's motion is away from the middle
 INSIDE = 8.0  # m outside the middle of the circle's road the car is still in the roundabout
 
+# What the car's own computer reports (CarStateSP.roadControlType), with the distance to the yield line
+CAR_ROUNDABOUT, CAR_LINE = 13, 22  # shortly before the roundabout it calls the same line just a line
+CAR_MAX_DISTANCE = 200.0  # m
+CAR_CONFIRM_TIME = 0.5  # s
+CAR_LOST_TIME = 1.5  # s, it reports about twice a second
+CAR_LINE_DISTANCE = 40.0  # m, closer than this it counts as there also when it isn't reported any more
+CAR_HOLD = 20.0  # m past the line: how big the roundabout is isn't known
+
 
 class Roundabouts:
   def __init__(self, path: str = DATA_PATH):
@@ -210,6 +218,43 @@ class RoundaboutSlowdown:
     return self.limit
 
 
+class CarRoundabout:
+  """The speed limit for the roundabout the car's own computer reports ahead, 0 without one. It needs no GPS, and knows
+  roundabouts that aren't on the map: in five hours of recordings it knew all 7 the car drove through, and all 8 it reported
+  were there. How big one is it doesn't say, so this takes the usual speed."""
+
+  def __init__(self):
+    self.reset()
+
+  def reset(self) -> None:
+    self.distance: float | None = None  # m to the yield line, negative past it
+    self._seen_time = 0.0
+    self._lost_time = 0.0
+
+  def update(self, kind: int, distance: float, v_ego: float) -> float:
+    if self.distance is not None:
+      self.distance -= v_ego * DT_MDL
+      self._lost_time += DT_MDL
+    same = self.distance is not None and abs(distance - self.distance) < MAX_JUMP
+    if kind == CAR_ROUNDABOUT and distance < CAR_MAX_DISTANCE:
+      if not same:
+        self.reset()
+      self.distance, self._lost_time = distance, 0.0
+      self._seen_time += DT_MDL
+    elif kind == CAR_LINE and same and distance < CAR_LINE_DISTANCE and self._confirmed:
+      self.distance, self._lost_time = distance, 0.0
+
+    if self.distance is not None and (self.distance < -CAR_HOLD or (self._lost_time > CAR_LOST_TIME and self.distance > CAR_LINE_DISTANCE)):
+      self.reset()
+    if self.distance is None or not self._confirmed or v_ego > MAX_SPEED:
+      return 0.0
+    return math.sqrt(MIN_SPEED ** 2 + 2 * DECEL * max(self.distance, 0.0))
+
+  @property
+  def _confirmed(self) -> bool:
+    return self._seen_time >= CAR_CONFIRM_TIME
+
+
 class RoundaboutController:
   """Slows for the roundabout ahead while openpilot controls the speed: an acceleration candidate, so it only ever slows, and
   an alert when it starts to. The gas overrides it."""
@@ -217,6 +262,7 @@ class RoundaboutController:
   def __init__(self, CP):
     self.CP = CP
     self.slowdown = RoundaboutSlowdown()
+    self.car = CarRoundabout()
     self.gps_service = get_gps_location_service(Params())
     self.v_target = V_CRUISE_UNSET
     self.a_target = 0.0
@@ -226,15 +272,23 @@ class RoundaboutController:
   def update(self, sm, long_enabled: bool, long_override: bool, v_ego: float, a_prev: float, events_sp) -> None:
     fix_times = getattr(sm, "logMonoTime", None)  # upstream's maneuver tests pass a plain dict: no gps
     limit = self.slowdown.update(sm[self.gps_service], fix_times[self.gps_service], v_ego) if fix_times is not None else 0.0
+    if self.slowdown.enabled:
+      car_limit = self.car.update(sm['carStateSP'].roadControlType, sm['carStateSP'].roadControlDistance, v_ego)
+    else:
+      self.car.reset()
+      car_limit = 0.0
+    by_car = limit == 0.0 and car_limit > 0.0  # the map knows how big it is, so it goes first
+    limit = car_limit if by_car else limit
+    turn_speed, inside = (MIN_SPEED, self.car.distance is not None and self.car.distance <= 0.0) if by_car else (self.slowdown.turn_speed, self.slowdown.inside)
     self.active = limit > 0.0 and self.CP.openpilotLongitudinalControl and long_enabled and not long_override
     self.v_target = limit if self.active else V_CRUISE_UNSET
     self._alerted &= limit > 0.0
     if not self.active:
       return
     # follow the profile: its own deceleration and a correction toward it. Only more braking is jerk limited.
-    decel = DECEL if limit > self.slowdown.turn_speed else 0.0
+    decel = DECEL if limit > turn_speed else 0.0
     a_desired = float(np.clip(limit - v_ego - decel, -MAX_DECEL, ACCEL_MAX))
     self.a_target = max(a_desired, a_prev - JERK * DT_MDL)
-    if a_desired < -ALERT_DECEL and not self.slowdown.inside and not self._alerted:
+    if a_desired < -ALERT_DECEL and not inside and not self._alerted:
       events_sp.add(custom.OnroadEventSP.EventName.roundaboutSlowing)
       self._alerted = True

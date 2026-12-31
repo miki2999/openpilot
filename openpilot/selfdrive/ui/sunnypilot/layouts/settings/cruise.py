@@ -72,8 +72,8 @@ class CruiseLayout(Widget):
     self.roundabout_toggle = toggle_item_sp(
       title=tr("Slow for Roundabouts (Alpha)"),
       description=tr("Slows down to about 23 km/h before a roundabout, a bit faster for a big one, and holds that until the car leaves it. " +
-                     "It finds them on a map of Israel in the device, with no route and no internet. It does not see the traffic " +
-                     "in the roundabout: giving way is up to you. The gas overrides it."),
+                     "It finds them on a map of Israel in the device, and by the car itself, with no route and no internet. " +
+                     "It does not see the traffic in the roundabout: giving way is up to you. The gas overrides it."),
       param="RoundaboutSlowdown")
 
     self.tight_turn_toggle = toggle_item_sp(
