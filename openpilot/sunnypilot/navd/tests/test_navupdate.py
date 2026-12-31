@@ -121,6 +121,17 @@ class TestNavUpdate(OpenpilotTestCase):
     self.params.put_bool("UpdateAvailable", True, block=True)
     assert self.request('POST', '/api/update/install', {})[0] == 200 and self.params.get_bool("DoReboot")
 
+  def test_an_old_download_is_not_ready(self):
+    # 31.12: after a check found a new version, the page offered to install the one that was running
+    self.pair()
+    self.params.put_bool("UpdateAvailable", True, block=True)
+    self.params.put_bool("UpdaterFetchAvailable", True, block=True)
+    state = self.request('GET', '/api/update')[1]
+    assert state['newer'] and not state['ready']
+    assert self.request('POST', '/api/update/install', {})[1] == {'error': NO_UPDATE} and not self.acts()
+    self.params.put_bool("UpdaterFetchAvailable", False, block=True)  # downloaded
+    assert self.request('GET', '/api/update')[1]['ready']
+
   def test_no_other_site_and_no_get(self):
     self.pair()
     self.params.put_bool("UpdateAvailable", True, block=True)

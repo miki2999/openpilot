@@ -102,11 +102,15 @@ class NavUpdate:
   def parked(self) -> bool:
     return self.params.get("IsOffroad") is True  # unknown isn't parked
 
+  def ready(self) -> bool:
+    # after a check, the updater also calls an older download ready, even the version that's running
+    return bool(self.params.get("UpdateAvailable")) and not self.params.get("UpdaterFetchAvailable")
+
   def state(self) -> dict:
     get = self.params.get
     return {'paired': True, 'parked': self.parked(), 'updater': get("UpdaterState") or 'idle', 'version': get("UpdaterCurrentDescription") or '',
             'commit': (get("GitCommit") or '')[:7], 'branch': get("GitBranch") or '', 'newer': bool(get("UpdaterFetchAvailable")),
-            'ready': bool(get("UpdateAvailable")), 'readyVersion': get("UpdaterNewDescription") or '', 'failed': bool(get("UpdateFailedCount"))}
+            'ready': self.ready(), 'readyVersion': get("UpdaterNewDescription") or '', 'failed': bool(get("UpdateFailedCount"))}
 
   def _signal(self, name: str) -> tuple[int, dict]:
     if (self.params.get("UpdaterState") or 'idle') != 'idle':
@@ -121,7 +125,7 @@ class NavUpdate:
     return self._signal('SIGHUP')
 
   def install(self) -> tuple[int, dict]:
-    if not self.params.get("UpdateAvailable"):
+    if not self.ready():
       return 409, {'error': NO_UPDATE}
     cloudlog.warning("navupdate: rebooting to install the update")
     self.params.put_bool("DoReboot", True, block=True)
