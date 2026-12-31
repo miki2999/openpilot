@@ -145,6 +145,7 @@ class Controls(ControlsExt):
       new_desired_curvature = self.sm['lateralManeuverPlan'].desiredCurvature if CC.latActive else self.curvature
     else:
       new_desired_curvature = model_v2.action.desiredCurvature if CC.latActive else self.curvature
+      new_desired_curvature = self.curb_guard.update(CC.latActive, CS.vEgo, CS.steeringTorque, model_v2, new_desired_curvature)
       new_desired_curvature = self.turn_yield.update(CC.latActive, CS.vEgo, CS.steeringTorque, CS.steeringPressed, new_desired_curvature, self.curvature)
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
     lat_delay = self.sm["lateralDelay"].lateralDelay + LAT_SMOOTH_SECONDS

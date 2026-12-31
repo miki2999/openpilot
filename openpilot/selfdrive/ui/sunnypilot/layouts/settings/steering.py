@@ -88,6 +88,13 @@ class SteeringLayout(Widget):
            "this makes it follow the turn you hold, instead of pulling again as soon as you let go. Steering stays " +
            "on."),
     )
+    self._curb_guard_toggle = toggle_item_sp(
+      param="CurbGuard",
+      title=lambda: tr("Keep Off the Curb (Alpha)"),
+      description=lambda: tr("In a slow, tight right turn openpilot sometimes steers more than the road has, toward the curb. " +
+           "This widens such a turn by itself, by up to 30%, by the road edge the driving model sees. " +
+           "That edge is rough, so it only steps in when the turn goes well over it: keep a hand on the wheel."),
+    )
     self._torque_control_toggle = toggle_item_sp(
       param="EnforceTorqueControl",
       title=lambda: tr("Enforce Torque Lateral Control"),
@@ -115,6 +122,7 @@ class SteeringLayout(Widget):
       self._blinker_reengage_delay,
       LineSeparatorSP(40),
       self._turn_yield_toggle,
+      self._curb_guard_toggle,
       LineSeparatorSP(40),
       self._torque_control_toggle,
       self._torque_customization_button,

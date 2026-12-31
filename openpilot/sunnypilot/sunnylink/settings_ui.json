@@ -205,6 +205,12 @@
               "widget": "toggle",
               "title": "Follow My Hands in Turns (Alpha)",
               "description": "In a slow, tight turn openpilot sometimes steers more than the road needs. When you hold the wheel back, this makes it follow the turn you hold, instead of pulling again as soon as you let go. Steering stays on."
+            },
+            {
+              "key": "CurbGuard",
+              "widget": "toggle",
+              "title": "Keep Off the Curb (Alpha)",
+              "description": "In a slow, tight right turn openpilot sometimes steers more than the road has, toward the curb. This widens such a turn by itself, by up to 30%, by the road edge the driving model sees. That edge is rough, so it only steps in when the turn goes well over it: keep a hand on the wheel."
             }
           ]
         },
