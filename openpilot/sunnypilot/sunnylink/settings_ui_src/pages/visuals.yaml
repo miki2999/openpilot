@@ -16,6 +16,10 @@ sections:
     title: Show Blind Spot Warnings
     description: Enabling this will display warnings when a vehicle is detected in your blind spot as long as your car has
       BSM supported.
+  - key: LaneColors
+    widget: toggle
+    title: Lane Colors (Alpha)
+    description: "Paints the lane beside you: red while a car is in its blind spot, and green when you signal and the car itself sees a free lane there, over about 50 km/h. No green doesn't mean there is no lane. The blinker also turns the screen on. It doesn't see a fast car coming from behind."
   - key: TorqueBar
     widget: toggle
     title: Steering Arc

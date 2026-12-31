@@ -117,6 +117,7 @@ class ModelRenderer(Widget, ChevronMetrics, ModelRendererSP):
       self._transform_dirty = False
 
     # Draw elements
+    self.lane_colors.draw(self._rect)
     self._draw_lane_lines()
     self._draw_path()
     self.blendful.draw(self._rect)
@@ -170,6 +171,7 @@ class ModelRenderer(Widget, ChevronMetrics, ModelRendererSP):
     for road_edge in self._road_edges:
       road_edge.projected_points = self._map_line_to_polygon(road_edge.raw_points, self.ROAD_EDGE_WIDTH, 0.0, max_idx, max_distance)
     self.blendful.update(self, max_idx, max_distance)
+    self.lane_colors.update(self, max_distance)
 
     # Update path using raw points
     if lead and lead.present:

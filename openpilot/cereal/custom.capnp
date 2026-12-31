@@ -475,6 +475,8 @@ struct CarStateSP @0xb86e6369214c01c8 {
   stockAccelMin @5 :Float32;  # m/s^2
   stockAccelMax @6 :Float32;  # m/s^2
   stockAccState @7 :UInt8;
+
+  lanesBeside @8 :UInt8;  # where the car's own computer could change lanes to: 0 unknown, 1 nowhere, 2 left, 3 right, 4 both
 }
 
 struct LiveMapDataSP @0xf416ec09499d9d19 {

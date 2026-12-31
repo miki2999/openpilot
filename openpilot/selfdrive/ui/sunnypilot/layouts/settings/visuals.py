@@ -34,6 +34,13 @@ class VisualsLayout(Widget):
            "blind spot as long as your car has BSM supported."),
         None,
       ),
+      "LaneColors": (
+        lambda: tr("Lane Colors (Alpha)"),
+        tr("Paints the lane beside you: red while a car is in its blind spot, and green when you signal and the car itself " +
+           "sees a free lane there, over about 50 km/h. No green doesn't mean there is no lane. The blinker also turns the " +
+           "screen on. It doesn't see a fast car coming from behind."),
+        None,
+      ),
       "TorqueBar": (
         lambda: tr("Steering Arc"),
         tr("Display steering arc on the driving screen when lateral control is enabled."),

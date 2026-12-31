@@ -493,7 +493,8 @@ def main(demo=False):
       left_edge, right_edge = RELC.update_and_fill(modelv2_send.modelV2, mdv2sp_send.modelDataV2SP, v_ego)
       nav = nav_inputs(sm, modelv2_send.modelV2, CP.openpilotLongitudinalControl, CP.longitudinalActuatorDelay)
       DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge, nav,
-                light=(sm['carStateSP'].trafficLightColor, sm['carStateSP'].stopLineDistance) if sm.alive['carStateSP'] else (0, 0.0))
+                light=(sm['carStateSP'].trafficLightColor, sm['carStateSP'].stopLineDistance) if sm.alive['carStateSP'] else (0, 0.0),
+                lanes=sm['carStateSP'].lanesBeside if sm.alive['carStateSP'] else 0)
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
       mdv2sp_send.valid = modelv2_send.valid

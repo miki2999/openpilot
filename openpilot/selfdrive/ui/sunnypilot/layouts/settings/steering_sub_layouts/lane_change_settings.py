@@ -58,12 +58,30 @@ class LaneChangeSettingsLayout(Widget):
       description=lambda: tr("Blocks the lane change if the model sees a road edge on your signaled side."),
     )
 
+    self._wait_for_lane = toggle_item_sp(
+      param="LaneChangeWaitForLane",
+      title=lambda: tr("Wait for the Lane (Alpha)"),
+      description=lambda: tr("Over about 50 km/h the car itself says whether there is a lane on the side you signal. " +
+                             "When it says there isn't, the lane change waits until there is one. Keep nudging for a second to change lanes anyway."),
+    )
+    self._by_blinker = toggle_item_sp(
+      param="LaneChangeByBlinker",
+      title=lambda: tr("Lane Change by Blinker Alone (Alpha)"),
+      description=lambda: tr("Changes lanes a second after you signal, with no nudge, when the car itself says there is a lane " +
+                             "there and its blind spot is clear. " +
+                             "Otherwise it needs the usual nudge. It does not see a fast car coming from behind: check your mirror before you signal."),
+    )
+
     items = [
       self._lane_change_timer,
       LineSeparatorSP(40),
       self._bsm_delay,
       LineSeparatorSP(40),
       self._road_edge_block,
+      LineSeparatorSP(40),
+      self._wait_for_lane,
+      LineSeparatorSP(40),
+      self._by_blinker,
     ]
 
     return items

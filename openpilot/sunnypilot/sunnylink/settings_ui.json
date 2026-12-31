@@ -492,6 +492,18 @@
               "description": "Blocks lane change when the model sees a road edge on the side you signal."
             },
             {
+              "key": "LaneChangeWaitForLane",
+              "widget": "toggle",
+              "title": "Wait for the Lane (Alpha)",
+              "description": "Over about 50 km/h the car itself says whether there is a lane on the side you signal. When it says there isn't, the lane change waits until there is one. Keep nudging for a second to change lanes anyway."
+            },
+            {
+              "key": "LaneChangeByBlinker",
+              "widget": "toggle",
+              "title": "Lane Change by Blinker Alone (Alpha)",
+              "description": "Changes lanes a second after you signal, with no nudge, when the car itself says there is a lane there and its blind spot is clear. Otherwise it needs the usual nudge. It does not see a fast car coming from behind: check your mirror before you signal."
+            },
+            {
               "key": "AutoLaneChangeBsmDelay",
               "widget": "toggle",
               "title": "Auto Lane Change: Delay with Blind Spot",
@@ -1536,6 +1548,12 @@
               "widget": "toggle",
               "title": "Show Blind Spot Warnings",
               "description": "Enabling this will display warnings when a vehicle is detected in your blind spot as long as your car has BSM supported."
+            },
+            {
+              "key": "LaneColors",
+              "widget": "toggle",
+              "title": "Lane Colors (Alpha)",
+              "description": "Paints the lane beside you: red while a car is in its blind spot, and green when you signal and the car itself sees a free lane there, over about 50 km/h. No green doesn't mean there is no lane. The blinker also turns the screen on. It doesn't see a fast car coming from behind."
             },
             {
               "key": "TorqueBar",

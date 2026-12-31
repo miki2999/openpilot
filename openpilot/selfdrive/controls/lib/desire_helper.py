@@ -3,6 +3,7 @@ from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.selfdrive.controls.lib.auto_lane_change import AutoLaneChangeController, AutoLaneChangeMode
+from openpilot.sunnypilot.selfdrive.controls.lib.car_lanes import CarLanes
 from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_desire import LaneTurnController, RedLightHold
 from openpilot.sunnypilot.selfdrive.controls.lib.nav_desire import NavDesireController, blinker_side
 
@@ -30,6 +31,7 @@ class DesireHelper:
     self.steering_pressed = False
     self.desire = log.Desire.none
     self.alc = AutoLaneChangeController(self)
+    self.car_lanes = CarLanes()
     self.lane_turn_controller = LaneTurnController(self)
     self.lane_turn_direction = TurnDirection.none
     self.red_light_hold = RedLightHold()
@@ -48,8 +50,9 @@ class DesireHelper:
     return LaneChangeDirection.left if CS.leftBlinker else LaneChangeDirection.right
 
   def update(self, carstate, lateral_active, lane_change_prob, left_edge_detected=False, right_edge_detected=False, nav=None,
-             light=(0, 0.0)):
+             light=(0, 0.0), lanes=0):
     self.alc.update_params()
+    self.car_lanes.update_params()
     self.lane_turn_controller.update_params()
     self.nav_desire.update_params()
     v_ego = carstate.vEgo
@@ -154,18 +157,20 @@ class DesireHelper:
                          (right_edge_detected and self.lane_change_direction == LaneChangeDirection.right))
 
         self.alc.update_lane_change(blindspot_detected, edge_detected, carstate.brakePressed, torque_applied)
+        self.car_lanes.update(self.lane_change_direction == LaneChangeDirection.left, lanes, torque_applied,
+                              not (blindspot_detected or edge_detected or carstate.brakePressed))
 
         # A blinker for the route's next turn needs a nudge to change lanes, so it never starts a nudgeless one, also once
         # the route let go of it (a reroute, or navd moving on) while it stays on, nor does one toward the turn switched on
         # before it latches, which may be the early signal the guide asks for on a fast road
-        auto_lane_change_allowed = (self.alc.auto_lane_change_allowed and not self.nav_desire.route_turn_signal
+        auto_lane_change_allowed = ((self.alc.auto_lane_change_allowed or self.car_lanes.start) and not self.nav_desire.route_turn_signal
                                     and self.route_blinker_side is None and self.ahead_blinker_side is None)
 
         if not one_blinker or below_lane_change_speed:
           self.lane_change_state = LaneChangeState.off
           self.lane_change_direction = LaneChangeDirection.none
           self.lane_change_timer = 0.0
-        elif (torque_applied or auto_lane_change_allowed) and not self.alc.lane_change_blocked:
+        elif (torque_applied or auto_lane_change_allowed) and not self.alc.lane_change_blocked and not self.car_lanes.wait:
           self.lane_change_state = LaneChangeState.laneChangeStarting
           self.lane_change_timer = 0.0
 
@@ -211,3 +216,7 @@ class DesireHelper:
         self.desire = self.nav_desire.keep_desire
 
     self.alc.update_state()
+    if self.lane_change_state == LaneChangeState.off:
+      self.car_lanes.reset()
+    elif self.lane_change_state == LaneChangeState.laneChangeStarting:
+      self.car_lanes.changing()
