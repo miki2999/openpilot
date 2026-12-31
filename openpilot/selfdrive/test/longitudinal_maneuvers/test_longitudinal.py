@@ -283,7 +283,8 @@ class TestLongitudinalControlSP(OpenpilotTestCase):
   AGGRESSIVE = {"personality": log.LongitudinalPersonality.aggressive}
 
   def setup_method(self):
-    for param in ("CloserFollowing", "OpenRoadPace", "CarTrafficLight", "RedLightStop", "RedLightStopCloser", "GreenLightStart"):
+    for param in ("CloserFollowing", "OpenRoadPace", "CarTrafficLight", "RedLightStop", "RedLightStopCloser", "GreenLightStart",
+                  "RoundaboutSlowdown"):
       Params().put_bool(param, True, block=True)
 
   @parameterized.expand(create_maneuvers(AGGRESSIVE | {"force_decel": False}) + create_adv_maneuvers(AGGRESSIVE), ids=lambda m: m.title)

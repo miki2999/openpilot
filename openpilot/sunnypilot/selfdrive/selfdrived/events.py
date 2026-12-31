@@ -303,6 +303,14 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.MID, VisualAlert.none, AudibleAlert.prompt, 3.),
   },
 
+  EventNameSP.roundaboutSlowing: {
+    ET.WARNING: Alert(
+      "Slowing for Roundabout",
+      "",
+      AlertStatus.normal, AlertSize.small,
+      Priority.LOW, VisualAlert.none, AudibleAlertSP.promptSingleHigh, 4.),
+  },
+
   EventNameSP.setSpeedBack: {
     ET.WARNING: set_speed_back_alert,
   },

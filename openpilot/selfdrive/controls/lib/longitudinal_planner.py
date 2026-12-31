@@ -129,7 +129,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
                   (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop),
                   (output_a_target_e2e, LongitudinalPlanSource.e2e, output_should_stop_e2e)]
     candidates += [(accel, LongitudinalPlanSource.e2e, stop) for accel, stop in self.red_light_candidates()]
-    # sunnypilot: the route turn may slow harder than the gentle cruise limit
+    # sunnypilot: the route turn and the roundabout may slow harder than the gentle cruise limit
     if (nav_turn_accel := LongitudinalPlannerSP.nav_turn_accel(self)) is not None:
       candidates.append((nav_turn_accel, LongitudinalPlanSource.cruise, False))
 

@@ -52,6 +52,12 @@ sections:
     description: On a clear road the model often holds a speed well below the set one. This gets closer to the set speed, and stops as soon as the model slows down, plans to slow down, or a red or yellow light is ahead. The set speed is still the limit.
     enablement:
     - $ref: '#/macros/longitudinal'
+  - key: RoundaboutSlowdown
+    widget: toggle
+    title: Slow for Roundabouts (Alpha)
+    description: "Slows down to about 23 km/h before a roundabout, a bit faster for a big one, and holds that until the car leaves it. It finds them on a map of Israel in the device, with no route and no internet. It does not see the traffic in the roundabout: giving way is up to you. The gas overrides it."
+    enablement:
+    - $ref: '#/macros/longitudinal'
   - key: IntelligentCruiseButtonManagement
     widget: toggle
     title: Intelligent Cruise Button Management (ICBM) (Alpha)

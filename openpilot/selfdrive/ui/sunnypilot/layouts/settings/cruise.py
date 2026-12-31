@@ -68,6 +68,13 @@ class CruiseLayout(Widget):
                      "The set speed is still the limit."),
       param="OpenRoadPace")
 
+    self.roundabout_toggle = toggle_item_sp(
+      title=tr("Slow for Roundabouts (Alpha)"),
+      description=tr("Slows down to about 23 km/h before a roundabout, a bit faster for a big one, and holds that until the car leaves it. " +
+                     "It finds them on a map of Israel in the device, with no route and no internet. It does not see the traffic " +
+                     "in the roundabout: giving way is up to you. The gas overrides it."),
+      param="RoundaboutSlowdown")
+
     self.scc_v_toggle = toggle_item_sp(
       title=tr("Smart Cruise Control - Vision"),
       description=tr("Use vision path predictions to estimate the appropriate speed to drive through turns ahead."),
@@ -108,6 +115,7 @@ class CruiseLayout(Widget):
       self.set_speed_memory_toggle,
       self.closer_following_toggle,
       self.open_road_pace_toggle,
+      self.roundabout_toggle,
       self.scc_v_toggle,
       self.scc_m_toggle,
       self.custom_acc_toggle,
@@ -164,6 +172,7 @@ class CruiseLayout(Widget):
       self.set_speed_memory_toggle.set_visible(ui_state.CP.brand == "tesla")
       self.closer_following_toggle.action_item.set_enabled(has_long)
       self.open_road_pace_toggle.action_item.set_enabled(has_long)
+      self.roundabout_toggle.action_item.set_enabled(has_long)
 
       if has_long or has_icbm:
         self.custom_acc_toggle.action_item.set_enabled(((has_long and not ui_state.CP.pcmCruise) or has_icbm) and ui_state.is_offroad())

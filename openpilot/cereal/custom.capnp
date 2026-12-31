@@ -307,6 +307,7 @@ struct LongitudinalPlanSP @0xf35cc4560bbf6ec2 {
     sccMap @2;
     speedLimitAssist @3;
     navTurn @4;
+    roundabout @5;
   }
 
   struct E2eAlerts {
@@ -371,6 +372,7 @@ struct OnroadEventSP @0xda96579883444c35 {
     navTurnLane @30;
     navExit @31;
     setSpeedBack @32;
+    roundaboutSlowing @33;
   }
 }
 
