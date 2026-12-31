@@ -32,8 +32,9 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.helpers import PHONE_MAX_DELAY, fix_delay, latest_gps_source
 from openpilot.sunnypilot.navd.helpers import Coordinate
 from openpilot.sunnypilot.navd.israel import LATITUDES, LONGITUDES, in_israel
+from openpilot.sunnypilot.navd.navdrives import ERRORS_HE as DRIVES_ERRORS_HE, NO_DRIVE, ONE_AT_A_TIME, PATH as DRIVE_PATH, NavDrives, tar_size
 from openpilot.sunnypilot.navd.navpage import page
-from openpilot.sunnypilot.navd.navupdate import ERRORS_HE as UPDATE_ERRORS_HE, NavUpdate
+from openpilot.sunnypilot.navd.navupdate import ERRORS_HE as UPDATE_ERRORS_HE, NOT_PAIRED, NOT_PARKED, NavUpdate
 
 PORT = 8082
 WIFI_INTERFACE = 'wlan0'  # the comma's Wi-Fi, also its hotspot's; its cellular link is another interface
@@ -730,6 +731,7 @@ class NavWeb:
     self.instruction: dict | None = None
     self.gps = GpsDetails()
     self.updates = NavUpdate(self.params)
+    self.drives = NavDrives(self.updates.paired, self.updates.parked)
 
   def update(self, sm) -> None:
     source = latest_gps_source(sm)
@@ -978,8 +980,38 @@ def make_handler(navweb: NavWeb):
         self.send_json(200, navweb.state())
       elif self.path == '/api/update':
         self.send_json(*navweb.updates.get(self.headers.get('Cookie')))
+      elif self.path == '/api/drives' or DRIVE_PATH.fullmatch(self.path):
+        self.send_drives()
       else:
         self.send_json(404, {'error': 'Not found'})
+
+    def send_drives(self) -> None:
+      drives = navweb.drives
+      if not drives.paired(self.headers.get('Cookie')):
+        return self.send_json(401, {'error': NOT_PAIRED})
+      if not drives.parked():
+        return self.send_json(409, {'error': NOT_PARKED})
+      if self.path == '/api/drives':
+        return self.send_json(200, drives.get())
+      if not drives.lock.acquire(blocking=False):
+        return self.send_json(409, {'error': ONE_AT_A_TIME})
+      try:
+        match = DRIVE_PATH.fullmatch(self.path)
+        found = drives.find(match[1], match[2])
+        if not found:
+          return self.send_json(404, {'error': NO_DRIVE})
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/x-tar')
+        self.send_header('Content-Length', str(tar_size(found)))  # so a download that was cut off never looks complete
+        self.send_header('Content-Disposition', f'attachment; filename="{self.path.rpartition("/")[2]}"')
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        if not drives.send(found, self.wfile.write, lambda seconds: self.server.keep_open(self.connection, seconds)):
+          cloudlog.warning("navweb: a drive download was stopped")
+      except OSError as e:  # the client left, or the file is gone: the headers are out, so only closing tells
+        cloudlog.warning(f"navweb: a drive download failed: {type(e).__name__}")
+      finally:
+        drives.lock.release()
 
     def do_POST(self):
       if (refusal := self.refusal()) is not None:
@@ -1048,6 +1080,12 @@ class Server(ThreadingHTTPServer):
       self.deadlines.pop(request, None)
     super().shutdown_request(request)
 
+  def keep_open(self, connection: socket.socket, seconds: float) -> None:
+    """More time for a connection that's making progress"""
+    with self.lock:
+      if connection in self.deadlines:
+        self.deadlines[connection] = max(self.deadlines[connection], time.monotonic() + seconds)
+
   def service_actions(self) -> None:
     # serve_forever calls this at least every 0.5 s. The handler's timeout restarts with every byte it reads, so alone it
     # never drops a client that keeps sending a byte at a time.
@@ -1065,7 +1103,7 @@ class Server(ThreadingHTTPServer):
       super().handle_error(request, client_address)
 
 
-PAGE = page(ERRORS_HE | UPDATE_ERRORS_HE)
+PAGE = page(ERRORS_HE | UPDATE_ERRORS_HE | DRIVES_ERRORS_HE)
 
 
 def main():

@@ -65,6 +65,10 @@ TEMPLATE = """<!doctype html>
   .update { display: grid; gap: 10px; padding-bottom: 14px; overflow-wrap: anywhere; }
   .update button { background: var(--accent); color: #04140a; }
   .update button:disabled { opacity: .4; cursor: default; }
+  #drives .error { margin: 10px 0; }
+  #drive-list { margin: 6px 0 10px; }
+  #drive-list a { color: var(--accent); padding: 12px 0; min-height: 48px; margin-inline-start: auto; text-decoration: none; }
+  #drive-list span { padding: 12px 0; }
   #pair-help { padding-bottom: 14px; }
   .gps { direction: ltr; text-align: left; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; padding-bottom: 14px; }
 </style>
@@ -110,6 +114,12 @@ TEMPLATE = """<!doctype html>
       <div id="update-status" role="status"></div>
       <button id="update-button"></button>
     </div>
+  </details>
+  <details id="drives">
+    <summary>הקלטות</summary>
+    <div class="muted">להורדה למחשב, כדי לבדוק נסיעה. בלי מצלמת הנהג. ההקלטות פרטיות: יש בהן מיקום ווידאו של הדרך.</div>
+    <div class="error" id="drives-error" role="alert"></div>
+    <ul id="drive-list"></ul>
   </details>
 </main>
 <script>
@@ -343,6 +353,27 @@ $('update-button').addEventListener('click', async () => {
   } catch (e) { waiting = 0; showError(e.message); }
 });
 setInterval(refreshUpdates, 2000);
+
+$('drives').addEventListener('toggle', async () => {
+  if (!$('drives').open) return;
+  try {
+    const {drives} = await call('/api/drives');
+    $('drives-error').textContent = drives.length ? '' : 'אין הקלטות במכשיר.';
+    $('drive-list').replaceChildren(...drives.map((drive) => {
+      const row = document.createElement('li'), text = document.createElement('span'), link = document.createElement('a');
+      const when = new Date(drive.time * 1000).toLocaleString('he-IL', {day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit'});
+      text.textContent = `${when} · ${drive.minutes.length} דק' · ${Math.max(1, Math.round(drive.size / 1e6))} מ"ב`;
+      link.textContent = 'הורד';
+      link.href = `/api/drives/${drive.route}.tar`;
+      link.download = '';
+      row.append(text, link);
+      return row;
+    }));
+  } catch (e) {
+    $('drive-list').replaceChildren();
+    $('drives-error').textContent = ERRORS[e.message] || e.message;
+  }
+});
 
 refresh();
 setInterval(refresh, 2000);
