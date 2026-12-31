@@ -52,6 +52,11 @@ def controller(openpilot_long=True):
   return NavTurnSpeedController(SimpleNamespace(openpilotLongitudinalControl=openpilot_long))
 
 
+def planner(c):
+  off = SimpleNamespace(active=False)
+  return SimpleNamespace(nav_turn=c, roundabout=off, tight_turn=off)
+
+
 def step(c, sm, v_ego, long_enabled=True, long_override=False, a_prev=0., frames=1):
   events = FakeEvents()
   for _ in range(frames):
@@ -114,7 +119,7 @@ class TestNavTurnSpeed(OpenpilotTestCase):
     c = controller()
     step(c, submaster(10.), 12.)
     assert c.active and c.v_target == 10.
-    assert LongitudinalPlannerSP.nav_turn_accel(SimpleNamespace(nav_turn=c, roundabout=SimpleNamespace(active=False))) == c.a_target
+    assert LongitudinalPlannerSP.nav_turn_accel(planner(c)) == c.a_target
 
   def test_inactive(self):
     for c, sm, long_enabled, long_override in [
@@ -128,7 +133,7 @@ class TestNavTurnSpeed(OpenpilotTestCase):
     ]:
       step(c, sm, 12., long_enabled=long_enabled, long_override=long_override)
       assert not c.active and c.v_target == V_CRUISE_UNSET
-      assert LongitudinalPlannerSP.nav_turn_accel(SimpleNamespace(nav_turn=c, roundabout=SimpleNamespace(active=False))) is None
+      assert LongitudinalPlannerSP.nav_turn_accel(planner(c)) is None
 
   def test_more_braking_is_jerk_limited_and_capped(self):
     c = controller()

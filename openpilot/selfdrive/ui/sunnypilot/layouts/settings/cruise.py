@@ -75,6 +75,12 @@ class CruiseLayout(Widget):
                      "in the roundabout: giving way is up to you. The gas overrides it."),
       param="RoundaboutSlowdown")
 
+    self.tight_turn_toggle = toggle_item_sp(
+      title=tr("Slower in Tight Turns (Alpha)"),
+      description=tr("In a slow, tight turn, as at a junction, keeps the speed low enough to steer the whole turn: usually about 25 km/h. " +
+                     "openpilot steers only up to a set side force, and faster than that the car goes wide. It only slows down, and the gas overrides it."),
+      param="TightTurnSpeed")
+
     self.scc_v_toggle = toggle_item_sp(
       title=tr("Smart Cruise Control - Vision"),
       description=tr("Use vision path predictions to estimate the appropriate speed to drive through turns ahead."),
@@ -116,6 +122,7 @@ class CruiseLayout(Widget):
       self.closer_following_toggle,
       self.open_road_pace_toggle,
       self.roundabout_toggle,
+      self.tight_turn_toggle,
       self.scc_v_toggle,
       self.scc_m_toggle,
       self.custom_acc_toggle,
@@ -173,6 +180,7 @@ class CruiseLayout(Widget):
       self.closer_following_toggle.action_item.set_enabled(has_long)
       self.open_road_pace_toggle.action_item.set_enabled(has_long)
       self.roundabout_toggle.action_item.set_enabled(has_long)
+      self.tight_turn_toggle.action_item.set_enabled(has_long)
 
       if has_long or has_icbm:
         self.custom_acc_toggle.action_item.set_enabled(((has_long and not ui_state.CP.pcmCruise) or has_icbm) and ui_state.is_offroad())

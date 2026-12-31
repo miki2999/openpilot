@@ -196,6 +196,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"OnroadScreenOffTimerMigrated", {PERSISTENT | BACKUP, STRING, "0.0"}},
     {"OpenRoadPace", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"RoundaboutSlowdown", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"TightTurnSpeed", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"OnroadUploads", {PERSISTENT | BACKUP, BOOL, "1"}},
     {"QuickBootToggle", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"QuietMode", {PERSISTENT | BACKUP, BOOL, "0"}},

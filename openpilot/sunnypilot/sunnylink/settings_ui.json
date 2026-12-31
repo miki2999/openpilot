@@ -781,6 +781,19 @@
               ]
             },
             {
+              "key": "TightTurnSpeed",
+              "widget": "toggle",
+              "title": "Slower in Tight Turns (Alpha)",
+              "description": "In a slow, tight turn, as at a junction, keeps the speed low enough to steer the whole turn: usually about 25 km/h. openpilot steers only up to a set side force, and faster than that the car goes wide. It only slows down, and the gas overrides it.",
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ]
+            },
+            {
               "key": "IntelligentCruiseButtonManagement",
               "widget": "toggle",
               "title": "Intelligent Cruise Button Management (ICBM) (Alpha)",

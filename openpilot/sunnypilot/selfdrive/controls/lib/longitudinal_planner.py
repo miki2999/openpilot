@@ -19,6 +19,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.smart_crui
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver
 from openpilot.sunnypilot.selfdrive.controls.lib.stop_hold import StopHold
+from openpilot.sunnypilot.selfdrive.controls.lib.tight_turn_speed import TightTurnSpeed
 from openpilot.sunnypilot.selfdrive.controls.lib.traffic_light_helper import TrafficLightHelper
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 from openpilot.sunnypilot.models.helpers import get_active_bundle
@@ -45,6 +46,7 @@ class LongitudinalPlannerSP:
     self.sla = SpeedLimitAssist(CP, CP_SP)
     self.nav_turn = NavTurnSpeedController(CP)
     self.roundabout = RoundaboutController(CP)
+    self.tight_turn = TightTurnSpeed()
     self.generation = int(model_bundle.generation) if (model_bundle := get_active_bundle()) else None
     self.source = LongitudinalPlanSource.cruise
     self.e2e_alerts_helper = E2EAlertsHelper()
@@ -93,6 +95,7 @@ class LongitudinalPlannerSP:
 
     # Roundabout on the map
     self.roundabout.update(sm, long_enabled, long_override, v_ego, a_ego, self.events_sp)
+    self.tight_turn.update(sm['controlsState'].curvature, v_ego, a_ego, self.openpilot_longitudinal and long_enabled and not long_override)
 
     targets = {
       LongitudinalPlanSource.cruise: (v_cruise, a_ego),
@@ -108,8 +111,8 @@ class LongitudinalPlannerSP:
     return self.output_v_target, self.output_a_target
 
   def nav_turn_accel(self) -> float | None:
-    """The route turn's or the roundabout's acceleration while it limits the speed: it may slow harder than the gentle cruise limit."""
-    return min((c.a_target for c in (self.nav_turn, self.roundabout) if c.active), default=None)
+    """The acceleration of a route turn, a roundabout or a tight turn that limits the speed: it may slow harder than the gentle cruise limit."""
+    return min((c.a_target for c in (self.nav_turn, self.roundabout, self.tight_turn) if c.active), default=None)
 
   def _update_curve_speed(self) -> None:
     # with Smart Cruise Control vision on, curve slowdown is its job, not upstream's e2e curve offset
