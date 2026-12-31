@@ -4,6 +4,8 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+from itertools import pairwise
+
 from openpilot.common.parameterized import parameterized
 from openpilot.common.realtime import DT_CTRL
 from openpilot.common.test import OpenpilotTestCase
@@ -34,7 +36,19 @@ class TestTurnYield(OpenpilotTestCase):
 
   def test_steering_into_the_turn_gives_it_back(self):
     self.run_for(0.5, torque=2., actual=0.05)
-    assert self.run_for(0.1, torque=-2., actual=0.06) == 0.1
+    assert abs(self.run_for(0.2, torque=-2., actual=0.06) - 0.06) < 0.005  # goes along with the wheel at first
+    assert self.run_for(0.2, torque=-2., actual=0.065) == 0.1
+
+  @parameterized.expand([(1.,), (-1.,)])
+  def test_no_shaking_against_the_hands(self, side):
+    # 21:36:32 on 30.12: Nm out of the turn, every 0.1 s. The request went between 0.025 and 0.055 five times a second
+    torques = [1.36, -.45, -.74, 1.52, -2.46, 1.03, -1.23, .81, -1., -.55, 1.14, -1.37, 1.06, -1.21, .3, -.44, -1.3, 1.04, -.15, -1.61, 1.27, -.89, 1.8]
+    sent = []
+    for torque in torques:
+      for _ in range(10):
+        sent.append(self.turn.update(True, 2.6, torque * side, True, 0.05 * side, 0.025 * side) * side)
+    assert max(sent[1:]) < 0.035
+    assert max(abs(b - a) for a, b in pairwise(sent[1:])) < 0.01
 
   def test_letting_go_is_not_steering_into_the_turn(self):
     # 00:02:36 on 29.12.: the torque swings back a little as the driver lets go, still reported as pressed
