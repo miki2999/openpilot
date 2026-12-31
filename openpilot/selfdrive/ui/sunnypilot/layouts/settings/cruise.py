@@ -57,6 +57,7 @@ class CruiseLayout(Widget):
       title=tr("Set Speed Memory (Alpha)"),
       description=tr("After stopping and engaging again, Tesla sets the cruise speed to 15 km/h. This goes back to the speed that was set " +
                      "before the stop, if you engage within 4 minutes on the same road and the speed limit is not lower. " +
+                     "It never goes above the speed limit the car reads. " +
                      "The car's own screen keeps showing its lower speed, so look at MAX on the comma. " +
                      "Scrolling down lowers it, scrolling up only counts above it, and the brake cancels as always."),
       param="SetSpeedMemory")
