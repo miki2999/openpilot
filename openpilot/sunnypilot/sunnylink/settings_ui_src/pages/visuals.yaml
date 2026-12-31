@@ -105,6 +105,10 @@ sections:
     description: 'A chime and on-screen alert will play when the traffic light you are waiting for turns green and you have
       no vehicle in front of you. On-screen visual alert is only available on comma 3X. Note: This chime is only designed
       as a notification. It is the driver''s responsibility to observe their environment and make decisions accordingly.'
+  - key: SpeedCameraAlert
+    widget: toggle
+    title: Speed Camera Alert (Alpha)
+    description: 'A chime and on-screen alert before a speed camera that watches your direction, when you are over the limit. It works in manual driving too, and never changes the speed. The cameras are a list in the device, from mitsu.co.il/map: no internet, and nothing is sent. The list can miss a camera, or have one that isn''t active.'
   - key: CarTrafficLight
     widget: toggle
     title: Car Traffic Light (Alpha)

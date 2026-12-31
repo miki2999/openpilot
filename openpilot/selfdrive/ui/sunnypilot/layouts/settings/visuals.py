@@ -72,6 +72,13 @@ class VisualsLayout(Widget):
            "It is the driver's responsibility to observe their environment and make decisions accordingly."),
         None,
       ),
+      "SpeedCameraAlert": (
+        lambda: tr("Speed Camera Alert (Alpha)"),
+        tr("A chime and on-screen alert before a speed camera that watches your direction, when you are over the limit. " +
+           "It works in manual driving too, and never changes the speed. The cameras are a list in the device, from " +
+           "mitsu.co.il/map: no internet, and nothing is sent. The list can miss a camera, or have one that isn't active."),
+        None,
+      ),
       "CarTrafficLight": (
         lambda: tr("Car Traffic Light (Alpha)"),
         tr("Shows the traffic light the car itself reports and its distance, and warns when openpilot is not braking enough " +

@@ -374,6 +374,7 @@ struct OnroadEventSP @0xda96579883444c35 {
     setSpeedBack @32;
     roundaboutSlowing @33;
     stopLineAhead @34;
+    speedCameraAhead @35;
   }
 }
 

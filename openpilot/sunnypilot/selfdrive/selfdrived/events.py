@@ -323,6 +323,14 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.MID, VisualAlert.none, AudibleAlertSP.promptSingleLow, 3.),
   },
 
+  EventNameSP.speedCameraAhead: {
+    ET.PERMANENT: Alert(
+      "Speed Camera Ahead",
+      "You are over the limit",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.MID, VisualAlert.none, AudibleAlertSP.promptSingleHigh, 4.),
+  },
+
   EventNameSP.stopLineAhead: {
     ET.WARNING: Alert(
       "Stop Line Ahead",
