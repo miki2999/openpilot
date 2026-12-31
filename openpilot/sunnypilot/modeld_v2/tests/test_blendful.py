@@ -61,6 +61,15 @@ class TestBlendful(OpenpilotTestCase):
     crossing = push[1:][(push[:-1] > 0) & (push[1:] <= 0)]
     assert len(crossing) and np.all(crossing >= -BUILD * DT_MDL - 1e-9)
 
+  def test_smooths_jitter_in_curves(self):
+    k = 0.002  # 0.8 m/s^2 at 20 m/s
+    drive(self.bf, 5.0, k=k, center=0.1)
+    before = self.bf.smooth
+    self.bf.update(frame(k=k, center=0.2), 20.0, True, k)
+    first = self.bf.smooth - before
+    drive(self.bf, 1.0, k=k, center=0.2)
+    assert 0 < first < 0.6 * (self.bf.smooth - before)  # one noisy frame counts half
+
   def test_weak_lines_drive_laneless(self):
     clear = drive(Blendful(), 5.0, center=0.5)[-1]
     faint = Blendful()

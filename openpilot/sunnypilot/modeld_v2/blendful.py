@@ -60,7 +60,7 @@ class Blendful:
       self.going_around = False
     max_curvature = np.interp(abs(model_curvature) * v_ego ** 2, [0.18, 0.53], MAX_LAT_ACCEL) / max(v_ego, 1.0) ** 2
     target = 0.0 if fading else float(np.clip(self._target(model_output, v_ego, model_curvature), -max_curvature, max_curvature))
-    target = self.smooth = self.smooth + (target - self.smooth) * DT_MDL / (DT_MDL + np.interp(abs(model_curvature) * v_ego ** 2, [0.18, 0.53], [0.5, 0.0]))
+    target = self.smooth = self.smooth + (target - self.smooth) * DT_MDL / (DT_MDL + np.interp(abs(model_curvature) * v_ego ** 2, [0.18, 0.53], [0.5, DT_MDL]))
     target = float(np.clip(target, -max_curvature, max_curvature))
     if driver_torque * (self.curvature or target) > 0:
       self.driver_share = max(self.driver_share - DT_MDL / DRIVER_YIELD_TIME, 0.0)
