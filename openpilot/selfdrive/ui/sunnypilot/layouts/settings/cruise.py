@@ -82,6 +82,13 @@ class CruiseLayout(Widget):
                      "openpilot steers only up to a set side force, and faster than that the car goes wide. It only slows down, and the gas overrides it."),
       param="TightTurnSpeed")
 
+    self.scroll_slowdown_toggle = toggle_item_sp(
+      title=tr("Slow When I Scroll Down (Alpha)"),
+      description=tr("When you lower the set speed a lot, slows down for real, up to 1.5 m/s^2, instead of the usual very gentle slowing. " +
+                     "From 70 km/h, scrolling down to 20 before a turn used to take about half a minute. " +
+                     "A small step stays gentle. Scrolling up or the gas ends it."),
+      param="ScrollSlowdown")
+
     self.scc_v_toggle = toggle_item_sp(
       title=tr("Smart Cruise Control - Vision"),
       description=tr("Use vision path predictions to estimate the appropriate speed to drive through turns ahead."),
@@ -124,6 +131,7 @@ class CruiseLayout(Widget):
       self.open_road_pace_toggle,
       self.roundabout_toggle,
       self.tight_turn_toggle,
+      self.scroll_slowdown_toggle,
       self.scc_v_toggle,
       self.scc_m_toggle,
       self.custom_acc_toggle,
@@ -182,6 +190,7 @@ class CruiseLayout(Widget):
       self.open_road_pace_toggle.action_item.set_enabled(has_long)
       self.roundabout_toggle.action_item.set_enabled(has_long)
       self.tight_turn_toggle.action_item.set_enabled(has_long)
+      self.scroll_slowdown_toggle.action_item.set_enabled(has_long)
 
       if has_long or has_icbm:
         self.custom_acc_toggle.action_item.set_enabled(((has_long and not ui_state.CP.pcmCruise) or has_icbm) and ui_state.is_offroad())

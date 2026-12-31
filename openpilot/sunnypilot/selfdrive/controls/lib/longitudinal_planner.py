@@ -15,6 +15,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.e2e_alerts_helper import E2EAle
 from openpilot.sunnypilot.selfdrive.controls.lib.nav_turn_speed import NavTurnSpeedController
 from openpilot.sunnypilot.selfdrive.controls.lib.open_road_pace import OpenRoadPace
 from openpilot.sunnypilot.selfdrive.controls.lib.roundabout import RoundaboutController
+from openpilot.sunnypilot.selfdrive.controls.lib.scroll_slowdown import ScrollSlowdown
 from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.smart_cruise_control import SmartCruiseControl
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver
@@ -47,6 +48,7 @@ class LongitudinalPlannerSP:
     self.nav_turn = NavTurnSpeedController(CP)
     self.roundabout = RoundaboutController(CP)
     self.tight_turn = TightTurnSpeed()
+    self.scroll_slowdown = ScrollSlowdown()
     self.generation = int(model_bundle.generation) if (model_bundle := get_active_bundle()) else None
     self.source = LongitudinalPlanSource.cruise
     self.e2e_alerts_helper = E2EAlertsHelper()
@@ -113,6 +115,13 @@ class LongitudinalPlannerSP:
   def nav_turn_accel(self) -> float | None:
     """The acceleration of a route turn, a roundabout or a tight turn that limits the speed: it may slow harder than the gentle cruise limit."""
     return min((c.a_target for c in (self.nav_turn, self.roundabout, self.tight_turn) if c.active), default=None)
+
+  def cruise_min_accel(self, sm: messaging.SubMaster, a_min: float) -> float:
+    """How hard to slow to the set speed: harder than usual after the driver has lowered it a lot"""
+    CC = sm['carControl']
+    accel = self.scroll_slowdown.update(sm['carState'].vCruise, sm['carState'].vEgo,
+                                        self.openpilot_longitudinal and CC.enabled and not CC.cruiseControl.override)
+    return a_min if accel is None else min(a_min, accel)
 
   def _update_curve_speed(self) -> None:
     # with Smart Cruise Control vision on, curve slowdown is its job, not upstream's e2e curve offset

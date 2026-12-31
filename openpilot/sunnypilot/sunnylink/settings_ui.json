@@ -800,6 +800,19 @@
               ]
             },
             {
+              "key": "ScrollSlowdown",
+              "widget": "toggle",
+              "title": "Slow When I Scroll Down (Alpha)",
+              "description": "When you lower the set speed a lot, slows down for real, up to 1.5 m/s^2, instead of the usual very gentle slowing. From 70 km/h, scrolling down to 20 before a turn used to take about half a minute. A small step stays gentle. Scrolling up or the gas ends it.",
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ]
+            },
+            {
               "key": "IntelligentCruiseButtonManagement",
               "widget": "toggle",
               "title": "Intelligent Cruise Button Management (ICBM) (Alpha)",

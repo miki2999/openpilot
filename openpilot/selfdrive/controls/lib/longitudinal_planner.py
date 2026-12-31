@@ -63,6 +63,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     if sm['controlsState'].forceDecel:
       v_cruise = 0.0
       a_cruise_min = A_FORCE_DECEL_MIN
+    a_cruise_min = LongitudinalPlannerSP.cruise_min_accel(self, sm, a_cruise_min)
 
     long_control_off = sm['controlsState'].longControlState == LongCtrlState.off
 

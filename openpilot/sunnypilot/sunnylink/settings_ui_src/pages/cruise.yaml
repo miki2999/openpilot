@@ -64,6 +64,12 @@ sections:
     description: "In a slow, tight turn, as at a junction, keeps the speed low enough to steer the whole turn: usually about 25 km/h. openpilot steers only up to a set side force, and faster than that the car goes wide. It only slows down, and the gas overrides it."
     enablement:
     - $ref: '#/macros/longitudinal'
+  - key: ScrollSlowdown
+    widget: toggle
+    title: Slow When I Scroll Down (Alpha)
+    description: "When you lower the set speed a lot, slows down for real, up to 1.5 m/s^2, instead of the usual very gentle slowing. From 70 km/h, scrolling down to 20 before a turn used to take about half a minute. A small step stays gentle. Scrolling up or the gas ends it."
+    enablement:
+    - $ref: '#/macros/longitudinal'
   - key: IntelligentCruiseButtonManagement
     widget: toggle
     title: Intelligent Cruise Button Management (ICBM) (Alpha)
