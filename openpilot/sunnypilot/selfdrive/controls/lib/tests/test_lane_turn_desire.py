@@ -72,7 +72,7 @@ class TestLaneTurnDesire(OpenpilotTestCase):
 
 class DummyCarState:
   def __init__(self, vEgo=0, leftBlinker=False, rightBlinker=False, leftBlindspot=False, rightBlindspot=False,
-               steeringPressed=False, steeringTorque=0, brakePressed=False):
+               steeringPressed=False, steeringTorque=0, brakePressed=False, steeringAngleDeg=0., gasPressed=False):
     self.vEgo = vEgo
     self.leftBlinker = leftBlinker
     self.rightBlinker = rightBlinker
@@ -81,6 +81,8 @@ class DummyCarState:
     self.steeringPressed = steeringPressed
     self.steeringTorque = steeringTorque
     self.brakePressed = brakePressed
+    self.steeringAngleDeg = steeringAngleDeg
+    self.gasPressed = gasPressed
 
 
 def set_lane_turn_params():
@@ -166,3 +168,85 @@ class TestDesireHelperIntegration(OpenpilotTestCase):
       dh.update(carstate, True, 1.0, left_edge_detected=False, right_edge_detected=True)
     assert dh.lane_change_state == LaneChangeState.laneChangeStarting
     assert dh.desire == log.Desire.laneChangeLeft
+
+
+NONE, RED, GREEN, YELLOW = 0, 1, 2, 3
+
+
+class TestRedLightHold(OpenpilotTestCase):
+  """The turn desire waits for the light: with it the model drives off at red"""
+  @staticmethod
+  def drive(dh, seconds, light, **kwargs):
+    kwargs = {"vEgo": 0., "leftBlinker": True} | kwargs
+    for _ in range(round(seconds * 20)):
+      dh.update(DummyCarState(**kwargs), True, 0., light=light)
+    return dh.desire
+
+  @staticmethod
+  def helper(car_light=True):
+    Params().put_bool("CarTrafficLight", car_light, block=True)
+    return DesireHelper()
+
+  def test_waits_at_red_until_green(self, set_lane_turn_params):
+    dh = self.helper()
+    assert self.drive(dh, 30., (RED, 5.)) == log.Desire.none
+    assert dh.lane_turn_direction == TurnDirection.none
+    assert self.drive(dh, 0.8, (GREEN, 5.)) == log.Desire.none  # not on a flicker
+    assert self.drive(dh, 0.3, (GREEN, 5.)) == log.Desire.turnLeft
+
+  @parameterized.expand([(RED, 5.), (YELLOW, 5.), (RED, 30.)], names=["color", "distance"])
+  def test_right_too_and_on_the_way_to_the_line(self, color, distance, set_lane_turn_params):
+    dh = self.helper()
+    self.drive(dh, 0.5, (color, distance), vEgo=6., leftBlinker=False)
+    assert self.drive(dh, 2., (color, distance), vEgo=6., leftBlinker=False, rightBlinker=True) == log.Desire.none
+
+  def test_red_takes_back_a_desire_already_out(self, set_lane_turn_params):
+    dh = self.helper()
+    assert self.drive(dh, 2., (NONE, 0.), vEgo=6.) == log.Desire.turnLeft
+    assert self.drive(dh, 0.5, (RED, 25.), vEgo=6.) == log.Desire.none
+
+  def test_yellow_after_setting_off_does_not(self, set_lane_turn_params):
+    dh = self.helper()
+    self.drive(dh, 3., (RED, 5.))
+    assert self.drive(dh, 2., (GREEN, 5.), vEgo=2.) == log.Desire.turnLeft
+    assert self.drive(dh, 1., (YELLOW, 4.), vEgo=3.) == log.Desire.turnLeft
+
+  @parameterized.expand([
+    ((RED, 80.), {"vEgo": 7.}),  # the next junction's light
+    ((RED, 20.), {"vEgo": 4., "steeringAngleDeg": -150.}),  # in the turn, the light of the road it crosses
+    ((RED, 5.), {"vEgo": 3., "gasPressed": True}),  # the driver drives on: another lane's light
+    ((GREEN, 5.), {}),
+    ((NONE, 0.), {}),
+  ], names=["light", "car"])
+  def test_leaves_other_turns_alone(self, light, car, set_lane_turn_params):
+    assert self.drive(self.helper(), 3., light, **car) == log.Desire.turnLeft
+
+  def test_a_light_first_seen_in_the_turn_does_not_take_it_back(self, set_lane_turn_params):
+    dh = self.helper()
+    self.drive(dh, 2., (NONE, 0.), vEgo=8., steeringAngleDeg=60.)
+    assert self.drive(dh, 1., (RED, 25.), vEgo=8., steeringAngleDeg=60.) == log.Desire.turnLeft
+
+  def test_a_moment_of_red_does_not_take_it_back(self, set_lane_turn_params):
+    dh = self.helper()
+    self.drive(dh, 2., (NONE, 0.), vEgo=8.)
+    for _ in range(4):
+      assert self.drive(dh, 0.05, (RED, 25.), vEgo=8.) == log.Desire.turnLeft
+    assert self.drive(dh, 0.5, (NONE, 0.), vEgo=8.) == log.Desire.turnLeft
+
+  def test_gas_without_moving_does_not_release(self, set_lane_turn_params):
+    assert self.drive(self.helper(), 5., (RED, 5.), gasPressed=True) == log.Desire.none
+
+  def test_a_dropped_light_does_not_release(self, set_lane_turn_params):
+    dh = self.helper()
+    self.drive(dh, 3., (RED, 5.))
+    assert self.drive(dh, 0.8, (NONE, 0.)) == log.Desire.none
+    assert self.drive(dh, 0.6, (NONE, 0.)) == log.Desire.turnLeft
+
+  def test_a_short_gas_up_to_the_line_does_not_release(self, set_lane_turn_params):
+    dh = self.helper()
+    self.drive(dh, 3., (RED, 8.))
+    assert self.drive(dh, 1., (RED, 8.), vEgo=1., gasPressed=True) == log.Desire.none
+    assert self.drive(dh, 3., (RED, 6.), vEgo=1.) == log.Desire.none
+
+  def test_only_with_the_car_traffic_light_on(self, set_lane_turn_params):
+    assert self.drive(self.helper(False), 3., (RED, 5.)) == log.Desire.turnLeft

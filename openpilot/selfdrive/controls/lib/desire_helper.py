@@ -3,7 +3,7 @@ from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.selfdrive.controls.lib.auto_lane_change import AutoLaneChangeController, AutoLaneChangeMode
-from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_desire import LaneTurnController
+from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_desire import LaneTurnController, RedLightHold
 from openpilot.sunnypilot.selfdrive.controls.lib.nav_desire import NavDesireController, blinker_side
 
 LaneChangeState = log.LaneChangeState
@@ -32,6 +32,7 @@ class DesireHelper:
     self.alc = AutoLaneChangeController(self)
     self.lane_turn_controller = LaneTurnController(self)
     self.lane_turn_direction = TurnDirection.none
+    self.red_light_hold = RedLightHold()
     self.nav_desire = NavDesireController()
     self.nav_desire_failed = False
     self.route_blinker_side: bool | None = None  # the side (left) of a blinker a route turn has had, until it goes off
@@ -46,7 +47,8 @@ class DesireHelper:
   def get_lane_change_direction(CS):
     return LaneChangeDirection.left if CS.leftBlinker else LaneChangeDirection.right
 
-  def update(self, carstate, lateral_active, lane_change_prob, left_edge_detected=False, right_edge_detected=False, nav=None):
+  def update(self, carstate, lateral_active, lane_change_prob, left_edge_detected=False, right_edge_detected=False, nav=None,
+             light=(0, 0.0)):
     self.alc.update_params()
     self.lane_turn_controller.update_params()
     self.nav_desire.update_params()
@@ -96,6 +98,11 @@ class DesireHelper:
       # yet (steering off, beyond the signal distance, the last turn not yet behind) would turn at once, then keep the route
       # from latching that blinker at all. One that went out while there was no route keeps going, and keeps the route off
       # that blinker, which would pulse again. A blinker the route has nothing for is the lane turn's.
+      self.lane_turn_direction = TurnDirection.none
+
+    # At a red light the turn, lane turn's or route's, waits: the model starts turning with it. It goes out when the light changes.
+    self.red_light_hold.update(light, carstate, self.turn_desire != log.Desire.none)
+    if self.red_light_hold.active:
       self.lane_turn_direction = TurnDirection.none
 
     # A route turn lane: the route's own lane change toward the turn into the turn lane opening beside the car, with no
@@ -200,7 +207,7 @@ class DesireHelper:
           self.desire = log.Desire.laneChangeLeft
         elif self.lane_change_direction == LaneChangeDirection.right:
           self.desire = log.Desire.laneChangeRight
-      elif self.lane_change_state == LaneChangeState.off:
+      elif self.lane_change_state == LaneChangeState.off and not self.red_light_hold.active:
         self.desire = self.nav_desire.keep_desire
 
     self.alc.update_state()
