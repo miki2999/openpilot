@@ -559,15 +559,16 @@ class TestNavWeb(OpenpilotTestCase):
     navweb = NavWeb(FakeParams(NavigationEnabled=True))
     services = ('gpsLocation', 'gpsLocationExternal', 'navInstruction')
     sm = FakeSubMaster(valid=dict.fromkeys(services, True), alive=dict.fromkeys(services, True), recv_time=dict.fromkeys(services, time.monotonic()),
-                       logMonoTime={'gpsLocation': 2, 'gpsLocationExternal': 1, 'navInstruction': 1},
-                       data={'gpsLocation': SimpleNamespace(hasFix=True, latitude=37., longitude=-122.),
+                       logMonoTime={'gpsLocation': 2, 'gpsLocationExternal': 1, 'navInstruction': 1}, updated={'navRoute': False},
+                       data={'gpsLocation': SimpleNamespace(hasFix=True, latitude=37., longitude=-122., bearingDeg=10., speed=5.),
                              'gpsLocationExternal': SimpleNamespace(hasFix=False),
                              'navInstruction': SimpleNamespace(maneuverPrimaryText='Turn right', maneuverDistance=120., distanceRemaining=900.,
-                                                               timeRemaining=90.)})
+                                                               timeRemaining=90., maneuverType='turn', maneuverModifier='right')})
     navweb.update(sm)
     state = navweb.state()
     assert state['navigationEnabled'] and state['gps'] and navweb.position == (37., -122.)
-    assert state['instruction'] == {'text': 'Turn right', 'distance': 120., 'distanceRemaining': 900., 'timeRemaining': 90.}
+    assert state['instruction'] == {'text': 'Turn right', 'distance': 120., 'distanceRemaining': 900., 'timeRemaining': 90.,
+                                    'type': 'turn', 'modifier': 'right'}
     sm.valid['navInstruction'] = False  # no route
     navweb.update(sm)
     assert navweb.state()['instruction'] is None

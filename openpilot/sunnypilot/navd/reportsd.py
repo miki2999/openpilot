@@ -21,6 +21,7 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.helpers import latest_gps_source
+from openpilot.sunnypilot.navd.navmap import share_reports
 from openpilot.sunnypilot.selfdrive.controls.lib.roundabout import GPS_MAX_SPEED_ERROR
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_camera_alert import closest_ahead
 
@@ -87,6 +88,7 @@ class ReportSource:
     self._failures = self._retries = 0
     self.connected = False
     self._data = read_reports({'alerts': []})  # set at once: fetch() runs in its own thread
+    self.answers = 0  # goes up with every answer taken
 
   def due(self, now: float, wanted: dict[str, str]) -> bool:
     return now >= self._next or (wanted != self._area and self._failures == 0 and now >= self._asked + MIN_PERIOD)
@@ -129,6 +131,7 @@ class ReportSource:
     self._retries = 0
     self._answered = now
     self._data = reports, ids
+    self.answers += 1
 
   def reports(self, now: float, clock: float) -> tuple[np.ndarray, list[str]]:
     """The reports that aren't too old, now by the monotonic clock and by the wall clock"""
@@ -178,6 +181,7 @@ def main():
   pm = messaging.PubMaster(['roadReportsSP'])
   rk = Ratekeeper(1., print_delay_threshold=None)
   worker: threading.Thread | None = None
+  shared = 0  # the answers written for the map page
 
   while True:
     sm.update(0)
@@ -190,6 +194,9 @@ def main():
         worker = threading.Thread(target=source.fetch, args=(now, wanted), daemon=True)
         worker.start()
       reports, ids = source.reports(now, time.time())  # noqa: TID251
+      if source.answers != shared:
+        shared = source.answers
+        share_reports(reports, time.time())  # noqa: TID251
       count = len(ids)
       if abs(gps.speed - v_ego) < GPS_MAX_SPEED_ERROR:
         alerts.update(now, reports, ids, gps.latitude, gps.longitude, gps.bearingDeg, v_ego)

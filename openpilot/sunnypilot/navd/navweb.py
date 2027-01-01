@@ -33,6 +33,8 @@ from openpilot.selfdrive.navigation.helpers import PHONE_MAX_DELAY, fix_delay, l
 from openpilot.sunnypilot.navd.helpers import Coordinate
 from openpilot.sunnypilot.navd.israel import LATITUDES, LONGITUDES, in_israel
 from openpilot.sunnypilot.navd.navdrives import ERRORS_HE as DRIVES_ERRORS_HE, NO_DRIVE, ONE_AT_A_TIME, PATH as DRIVE_PATH, NavDrives, tar_size
+from openpilot.sunnypilot.navd.navmap import NavMap
+from openpilot.sunnypilot.navd.navmappage import MAP_PAGE
 from openpilot.sunnypilot.navd.navpage import page
 from openpilot.sunnypilot.navd.navreports import ERRORS_HE as REPORTS_ERRORS_HE
 from openpilot.sunnypilot.navd.navreports import NavReports
@@ -95,7 +97,7 @@ ERRORS_HE = {
 }
 
 GPS_SERVICES = ('gpsLocation', 'gpsLocationExternal')
-SERVICES = [*GPS_SERVICES, 'navInstruction', 'managerState', 'ubloxGnss', 'roadReportsSP']
+SERVICES = [*GPS_SERVICES, 'navInstruction', 'navRoute', 'managerState', 'ubloxGnss', 'roadReportsSP']
 # Comma devices with a u-blox chip on /dev/ttyHS0 run pigeond, which talks to the chip, and ubloxd, which decodes what it
 # sends; the others run qcomgpsd, for the GPS in the Quectel modem. The manager runs them only while the car is on.
 RECEIVERS = {'u-blox': (('pigeond', 'ubloxd'), 'gpsLocationExternal'), 'Quectel modem': (('qcomgpsd',), 'gpsLocation')}
@@ -735,6 +737,7 @@ class NavWeb:
     self.updates = NavUpdate(self.params)
     self.drives = NavDrives(self.updates.paired, self.updates.parked)
     self.reports = NavReports(self.params, self.updates.paired)
+    self.map = NavMap(self.params, self.updates.paired, lambda: last_gps_position(self.params))
 
   def update(self, sm) -> None:
     source = latest_gps_source(sm)
@@ -744,9 +747,11 @@ class NavWeb:
       self.instruction = None if instruction is None else {
         'text': instruction.maneuverPrimaryText, 'distance': instruction.maneuverDistance,
         'distanceRemaining': instruction.distanceRemaining, 'timeRemaining': instruction.timeRemaining,
+        'type': instruction.maneuverType, 'modifier': instruction.maneuverModifier,
       }
       self.gps.update(sm, source)
     self.reports.update(sm)
+    self.map.update(sm, source)
 
   def token(self) -> str:
     return (self.params.get("MapboxToken") or '').strip()
@@ -948,11 +953,11 @@ def make_handler(navweb: NavWeb):
       finally:
         self.rfile = rfile
 
-    def send(self, status: int, body: bytes, content_type: str, headers: dict[str, str] | None = None) -> None:
+    def send(self, status: int, body: bytes, content_type: str, headers: dict[str, str] | None = None, cache: str = 'no-store') -> None:
       self.send_response(status)
       self.send_header('Content-Type', content_type)
       self.send_header('Content-Length', str(len(body)))
-      self.send_header('Cache-Control', 'no-store')
+      self.send_header('Cache-Control', cache)
       for name, value in (headers or {}).items():
         self.send_header(name, value)
       self.end_headers()
@@ -988,6 +993,17 @@ def make_handler(navweb: NavWeb):
         self.send_json(*navweb.reports.get(self.headers.get('Cookie')))
       elif self.path == '/api/drives' or DRIVE_PATH.fullmatch(self.path):
         self.send_drives()
+      elif self.path == '/map':
+        self.send(200, MAP_PAGE.encode(), 'text/html; charset=utf-8')
+      elif self.path in navweb.map.PATHS:
+        with navweb.lock:
+          instruction = navweb.instruction
+        self.send_json(*navweb.map.get(self.path, self.headers.get('Cookie'), instruction))
+      elif (found := navweb.map.file(self.path)) is not None:
+        if 'gzip' not in self.headers.get('Accept-Encoding', ''):  # every browser takes it, and only that is kept
+          return self.send_json(406, {'error': 'Only served compressed'})
+        # the version is in the path, so a browser never has to ask for these again
+        self.send(200, found[0], found[1], {'Content-Encoding': 'gzip'}, cache='public, max-age=31536000, immutable')
       else:
         self.send_json(404, {'error': 'Not found'})
 

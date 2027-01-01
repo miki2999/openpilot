@@ -70,6 +70,7 @@ TEMPLATE = """<!doctype html>
   #drive-list a { color: var(--accent); padding: 12px 0; min-height: 48px; margin-inline-start: auto; text-decoration: none; }
   #drive-list span { padding: 12px 0; }
   #pair-help { padding-bottom: 14px; }
+  .maplink { display: grid; gap: 2px; background: var(--card); border-radius: 14px; padding: 12px 14px; color: inherit; text-decoration: none; }
   .gps { direction: ltr; text-align: left; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; padding-bottom: 14px; }
 </style>
 </head>
@@ -82,6 +83,8 @@ TEMPLATE = """<!doctype html>
     <button id="clear">בטל ניווט</button>
   </section>
   <div class="problem" id="problem"></div>
+  <a class="maplink" href="/map"><span>מפה</span>
+    <span class="muted">הרכב, המסלול, מצלמות ודיווחים. המפה עצמה נטענת מ-OpenFreeMap, שרואה איזה אזור מוצג.</span></a>
   <form class="bar" id="search-form">
     <input id="query" type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" aria-label="לאן נוסעים?"
            placeholder="כתובת, מקום או קישור מ-Waze">
