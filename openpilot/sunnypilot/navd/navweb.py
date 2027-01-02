@@ -38,6 +38,7 @@ from openpilot.sunnypilot.navd.navmappage import MAP_PAGE
 from openpilot.sunnypilot.navd.navpage import page
 from openpilot.sunnypilot.navd.navreports import ERRORS_HE as REPORTS_ERRORS_HE
 from openpilot.sunnypilot.navd.navreports import NavReports
+from openpilot.sunnypilot.navd.navsummary import PATH as SUMMARY_PATH, NavSummary
 from openpilot.sunnypilot.navd.navupdate import ERRORS_HE as UPDATE_ERRORS_HE, NOT_PAIRED, NOT_PARKED, NavUpdate
 
 PORT = 8082
@@ -736,6 +737,7 @@ class NavWeb:
     self.gps = GpsDetails()
     self.updates = NavUpdate(self.params)
     self.drives = NavDrives(self.updates.paired, self.updates.parked)
+    self.summaries = NavSummary(self.updates.parked)
     self.reports = NavReports(self.params, self.updates.paired)
     self.map = NavMap(self.params, self.updates.paired, lambda: last_gps_position(self.params))
 
@@ -991,7 +993,7 @@ def make_handler(navweb: NavWeb):
         self.send_json(*navweb.updates.get(self.headers.get('Cookie')))
       elif self.path == navweb.reports.PATH:
         self.send_json(*navweb.reports.get(self.headers.get('Cookie')))
-      elif self.path == '/api/drives' or DRIVE_PATH.fullmatch(self.path):
+      elif self.path == '/api/drives' or DRIVE_PATH.fullmatch(self.path) or SUMMARY_PATH.fullmatch(self.path):
         self.send_drives()
       elif self.path == '/map':
         self.send(200, MAP_PAGE.encode(), 'text/html; charset=utf-8')
@@ -1015,6 +1017,8 @@ def make_handler(navweb: NavWeb):
         return self.send_json(409, {'error': NOT_PARKED})
       if self.path == '/api/drives':
         return self.send_json(200, drives.get())
+      if (summary := SUMMARY_PATH.fullmatch(self.path)) is not None:
+        return self.send_json(*navweb.summaries.get(summary[1]))
       if not drives.lock.acquire(blocking=False):
         return self.send_json(409, {'error': ONE_AT_A_TIME})
       try:

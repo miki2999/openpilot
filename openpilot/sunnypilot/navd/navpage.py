@@ -69,6 +69,9 @@ TEMPLATE = """<!doctype html>
   #drive-list { margin: 6px 0 10px; }
   #drive-list a { color: var(--accent); padding: 12px 0; min-height: 48px; margin-inline-start: auto; text-decoration: none; }
   #drive-list span { padding: 12px 0; }
+  #drive-list li { flex-wrap: wrap; }
+  #drive-list button { margin-inline-start: 12px; }
+  #drive-list .summary { flex-basis: 100%; padding: 0 0 12px; line-height: 1.7; }
   #pair-help { padding-bottom: 14px; }
   .maplink { display: grid; gap: 2px; background: var(--card); border-radius: 14px; padding: 12px 14px; color: inherit; text-decoration: none; }
   .gps { direction: ltr; text-align: left; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; padding-bottom: 14px; }
@@ -394,6 +397,34 @@ $('reports-form').addEventListener('submit', (event) => {
 $('reports-remove').addEventListener('click', () => saveReports(''));
 setInterval(refreshReports, 2000);
 
+const ALERTS = {redLightAhead: 'רמזור אדום', stopLineAhead: 'קו עצירה', speedCameraAhead: 'מצלמת מהירות', policeAhead: 'משטרה',
+  accidentAhead: 'תאונה', hazardAhead: 'מפגע', roadClosedAhead: 'כביש סגור'};
+function summaryLines(s) {
+  const alerts = Object.entries(s.alerts).map(([name, count]) => `${ALERTS[name] || name} ${count}`).join(', ');
+  return [`${s.km} ק"מ, ${s.minutes} דק' נסיעה${s.version ? ' · גרסה ' + s.version : ''}`,
+    `המערכת היגתה ${s.steering}% מהנסיעה, ושלטה במהירות ${s.speed}%`,
+    `התערבת: בלם ${s.brake}, גז ${s.gas} · ההיגוי התנתק ${s.steeringLost} · בלימות חזקות של המערכת ${s.hardBrake}`,
+    `מסלול פעיל ${s.route}% · התראות: ${alerts || 'לא היו'}`];
+}
+async function showSummary(route, button, box) {
+  button.disabled = true;
+  box.hidden = false;
+  try {
+    for (;;) {
+      const answer = await call(`/api/drives/${route}/summary`);
+      if (answer.summary) {
+        box.replaceChildren(...summaryLines(answer.summary).map((line) => Object.assign(document.createElement('div'), {textContent: line})));
+        break;
+      }
+      box.textContent = answer.busy ? 'מחשב סיכום של נסיעה אחרת, ממתין...' : `מחשב... ${answer.progress} מתוך ${answer.of} דקות`;
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+  } catch (e) {
+    box.textContent = ERRORS[e.message] || e.message;
+  }
+  button.disabled = false;
+}
+
 $('drives').addEventListener('toggle', async () => {
   if (!$('drives').open) return;
   try {
@@ -406,7 +437,12 @@ $('drives').addEventListener('toggle', async () => {
       link.textContent = 'הורד';
       link.href = `/api/drives/${drive.route}.tar`;
       link.download = '';
-      row.append(text, link);
+      const more = document.createElement('button'), summary = document.createElement('div');
+      more.textContent = 'סיכום';
+      summary.className = 'summary muted';
+      summary.hidden = true;
+      more.addEventListener('click', () => showSummary(drive.route, more, summary));
+      row.append(text, more, link, summary);
       return row;
     }));
   } catch (e) {
