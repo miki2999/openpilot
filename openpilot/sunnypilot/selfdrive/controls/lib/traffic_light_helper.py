@@ -35,7 +35,14 @@ START_DECEL = 1.0  # m/s^2, leave the approach to the model until this much is n
 MAX_DECEL = 2.5  # m/s^2, a red that needs more is only warned about
 HOLD_MAX_DECEL = 3.0  # m/s^2, a stop that already started may need a bit more on the way
 YELLOW_TIME = 0.3  # s of yellow before braking
-YELLOW_MAX_DECEL = 2.0  # m/s^2, a yellow that needs more is driven through, or left to the model
+YELLOW_MAX_DECEL = 2.0  # m/s^2, a yellow that needs more is driven through if there is time for that, or left to the model
+# A yellow the car can't pass in time has to be stopped at, also with a firm braking. On 1.1.2027 a yellow came up 71 m away
+# at 66 km/h: 2.5 m/s^2 to stop, 3.9 s to the line. The car drove on and the driver braked with 5.0 for the red.
+YELLOW_LENGTH = 3.0  # s, in Israel
+YELLOW_SEEN_LATE = 0.4  # s: the car reports the light about twice a second, and a new color has to last SWITCH_TIME
+YELLOW_FIRM_DECEL = 3.2  # m/s^2 to start such a stop; more is too late, and left to the model
+FIRM_HOLD_DECEL = 3.8  # m/s^2 on the way, for the time the braking takes to build up
+FIRM_JERK = 4.0  # m/s^3
 YELLOW_MAX_DISTANCE = 200.0  # m
 MODEL_SLOWS = -0.2  # m/s^2, the model has to be slowing down too, so another lane's light doesn't brake the car
 BRAKE_JERK = 2.0  # m/s^3
@@ -97,6 +104,7 @@ class TrafficLightHelper:
     self._lost_time = 0.0
     self._red_time = 0.0
     self._stop_time = 0.0  # red or yellow
+    self._yellow_time = 0.0
     self._overshoot_time = 0.0
     self._alerted = False
     self._last_distance = -1.0
@@ -124,6 +132,7 @@ class TrafficLightHelper:
 
   def _reset_stop(self) -> None:
     self.stopping = False
+    self._firm = False
     self.should_stop = False
     self.accel: float | None = None
 
@@ -141,6 +150,7 @@ class TrafficLightHelper:
         if abs(distance - self.distance) > JUMP:
           self._red_time = 0.0
           self._stop_time = 0.0
+          self._yellow_time = 0.0
         self.distance = distance
         self._last_distance = distance
       if color == self.color:
@@ -153,6 +163,7 @@ class TrafficLightHelper:
 
     self._red_time = self._red_time + DT_MDL if self.color == RED else 0.0
     self._stop_time = self._stop_time + DT_MDL if self.color in (RED, YELLOW) else 0.0
+    self._yellow_time = self._yellow_time + DT_MDL if self.color == YELLOW else 0.0
     if self.color != RED:
       self._alerted = False
     if self.color not in (RED, YELLOW):
@@ -177,17 +188,22 @@ class TrafficLightHelper:
     decel = v_ego ** 2 / (2 * max(self.distance - STOP_DISTANCE, 0.5))
     if not self.stopping:
       if self.color == RED:
+        self._firm = False
         ready = self._stop_time > STOP_RED_TIME and self.distance < MAX_DISTANCE and decel <= MAX_DECEL
-      else:  # there's still time for a gentle stop
-        ready = self._stop_time > YELLOW_TIME and self.distance < YELLOW_MAX_DISTANCE and decel <= YELLOW_MAX_DECEL
+      else:  # there's still time for a gentle stop, or no time to pass before the red
+        yellow_left = YELLOW_LENGTH - YELLOW_SEEN_LATE - self._yellow_time
+        self._firm = decel > YELLOW_MAX_DECEL and self.line_distance > v_ego * yellow_left
+        ready = self._stop_time > YELLOW_TIME and self.distance < YELLOW_MAX_DISTANCE and \
+                decel <= (YELLOW_FIRM_DECEL if self._firm else YELLOW_MAX_DECEL)
       self.stopping = ready and self._lost_time == 0.0 and v_ego > MIN_SPEED and model_accel < MODEL_SLOWS and decel > START_DECEL
       if not self.stopping:
         return
       self.accel = min(plan_accel, 0.0)  # from what the car is doing now
 
     assert self.accel is not None
-    target = -min(decel, HOLD_MAX_DECEL) if v_ego > 0.5 else -0.5
-    self.accel = float(np.clip(target, self.accel - BRAKE_JERK * DT_MDL, self.accel + BRAKE_JERK * DT_MDL))
+    target = -min(decel, FIRM_HOLD_DECEL if self._firm else HOLD_MAX_DECEL) if v_ego > 0.5 else -0.5
+    jerk = FIRM_JERK if self._firm else BRAKE_JERK
+    self.accel = float(np.clip(target, self.accel - jerk * DT_MDL, self.accel + jerk * DT_MDL))
     self.should_stop = v_ego < 0.3
 
   def _update_closer(self, v_ego: float, model_accel: float, allowed: bool) -> None:

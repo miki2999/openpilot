@@ -182,6 +182,30 @@ class TestRedLightStop(TestTrafficLightHelper):
     self.drive(v=17., line=50., model=lambda t: -0.3, color=lambda t: YELLOW, seconds=1.5)
     assert self.helper.accel is None
 
+  def test_yellow_with_no_time_to_pass_is_stopped_at(self):
+    # 1.1.2027: 66 km/h, yellow 71 m away as reported (88 m in truth), red 3 s later. The car drove on.
+    for line in (74., 88.):
+      self.start()
+      v, left, lowest = self.drive(v=18.3, line=line, model=lambda t: -0.3, color=lambda t: YELLOW if t < 2.7 else RED)
+      assert v == 0. and 0.5 < left < 6.5 and -3.8 <= lowest, (line, v, left, lowest)
+      assert self.helper.should_stop
+
+  def test_yellow_with_time_to_pass_is_driven_through(self):
+    # 1.9 s to the line: through on yellow, however gentle a stop would have been at a red
+    self.drive(v=17., line=35., model=lambda t: -0.3, color=lambda t: YELLOW, seconds=1.8)
+    assert self.helper.accel is None
+    # the yellow is nearly over by the time the car could get there
+    self.start()
+    self.drive(v=14., line=48., model=lambda t: -0.3, color=lambda t: YELLOW, seconds=1.0)
+    assert self.helper.accel is not None
+
+  def test_firm_yellow_stop_needs_the_model_and_no_gas(self):
+    self.drive(v=18.3, line=74., model=lambda t: 0., color=lambda t: YELLOW, seconds=2.5)
+    assert self.helper.accel is None
+    self.start()
+    self.drive(v=18.3, line=74., model=lambda t: -0.3, color=lambda t: YELLOW, seconds=2.5, gasPressed=True)
+    assert self.helper.accel is None
+
   def test_yellow_behind_green_or_without_the_model(self):
     self.drive(v=20., line=130., model=lambda t: 0., color=lambda t: YELLOW, seconds=2.)
     assert self.helper.accel is None
